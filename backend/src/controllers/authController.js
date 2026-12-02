@@ -15,6 +15,10 @@ const {
 
 const PUBLIC_ROLES = ['COOPERATIVE_STAFF', 'BUYER', 'FARMER', 'CONSUMER'];
 const GENERIC_RESEND_MESSAGE = 'If an eligible account exists, a verification email has been sent.';
+const GENERIC_PASSWORD_RESET_MESSAGE =
+  'If an eligible account exists, a password reset email has been sent.';
+const PASSWORD_RESET_TTL_MINUTES = 30;
+const PASSWORD_RESET_RESEND_COOLDOWN_MS = 60 * 1000;
 const SAFE_COOPERATIVE_SELECT = {
   id: true,
   name: true,
@@ -36,6 +40,7 @@ const AUTH_USER_SELECT = {
   passwordHash: true,
   googleId: true,
   emailVerifiedAt: true,
+  authVersion: true,
   role: true,
   cooperativeId: true,
   walletAddress: true,
@@ -122,6 +127,36 @@ async function issueVerificationEmail(user) {
   }
 }
 
+async function issuePasswordResetEmail(user) {
+  const existingToken = await prisma.passwordResetToken.findUnique({
+    where: { userId: user.id },
+    select: { updatedAt: true },
+  });
+  if (
+    existingToken
+    && Date.now() - existingToken.updatedAt.getTime() < PASSWORD_RESET_RESEND_COOLDOWN_MS
+  ) {
+    return false;
+  }
+
+  const token = crypto.randomBytes(32).toString('hex');
+  const tokenHash = hashVerificationToken(token);
+  const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MINUTES * 60 * 1000);
+
+  await prisma.passwordResetToken.upsert({
+    where: { userId: user.id },
+    create: { userId: user.id, tokenHash, expiresAt },
+    update: { tokenHash, expiresAt },
+  });
+
+  try {
+    return await emailService.sendPasswordResetEmail({ to: user.email, token });
+  } catch (err) {
+    logger.warn('Password reset email delivery failed', { userId: user.id });
+    return false;
+  }
+}
+
 async function findUserByIdentifier(identifier) {
   if (typeof identifier !== 'string' || !identifier.trim()) return null;
 
@@ -144,6 +179,94 @@ async function findUserByIdentifier(identifier) {
   }
 
   return null;
+}
+
+// POST /api/auth/forgot-password
+async function forgotPassword(req, res, next) {
+  try {
+    const email = normalizeEmail(req.body?.email);
+    if (email) {
+      const user = await prisma.user.findUnique({
+        where: { email },
+        select: {
+          id: true,
+          email: true,
+          emailVerifiedAt: true,
+          passwordHash: true,
+          isActive: true,
+        },
+      });
+
+      if (user?.isActive && user.emailVerifiedAt && user.passwordHash) {
+        await issuePasswordResetEmail(user);
+      }
+    }
+
+    res.json({ success: true, message: GENERIC_PASSWORD_RESET_MESSAGE });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// POST /api/auth/reset-password
+async function resetPassword(req, res, next) {
+  try {
+    const body = req.body ?? {};
+    const token = typeof body.token === 'string' ? body.token.trim() : '';
+    const { password } = body;
+    if (!token || typeof password !== 'string' || password.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: !token
+          ? 'A password reset token is required'
+          : 'Password must be at least 8 characters long',
+      });
+    }
+
+    const tokenHash = hashVerificationToken(token);
+    const record = await prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      select: { id: true, userId: true, expiresAt: true },
+    });
+    const now = new Date();
+    if (!record || record.expiresAt <= now) {
+      if (record) {
+        await prisma.passwordResetToken.deleteMany({ where: { id: record.id } });
+      }
+      return res.status(400).json({
+        success: false,
+        message: 'Password reset link is invalid or expired',
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const consumed = await prisma.$transaction(async (tx) => {
+      const result = await tx.passwordResetToken.deleteMany({
+        where: { id: record.id, expiresAt: { gt: now } },
+      });
+      if (result.count !== 1) return false;
+
+      await tx.user.update({
+        where: { id: record.userId },
+        data: {
+          passwordHash,
+          authVersion: { increment: 1 },
+        },
+      });
+      return true;
+    });
+
+    if (!consumed) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password reset link is invalid or expired',
+      });
+    }
+
+    res.json({ success: true, message: 'Password reset successfully. Please sign in.' });
+  } catch (err) {
+    next(err);
+  }
 }
 
 // POST /api/auth/register
@@ -324,7 +447,11 @@ async function login(req, res, next) {
       });
     }
 
-    const token = signToken({ userId: user.id, role: user.role });
+    const token = signToken({
+      userId: user.id,
+      role: user.role,
+      authVersion: user.authVersion,
+    });
     logger.info('User logged in', { userId: user.id });
     res.json({
       success: true,
@@ -471,7 +598,11 @@ async function googleAuth(req, res, next) {
       created = true;
     }
 
-    const token = signToken({ userId: user.id, role: user.role });
+    const token = signToken({
+      userId: user.id,
+      role: user.role,
+      authVersion: user.authVersion,
+    });
     res.status(created ? 201 : 200).json({
       success: true,
       message: 'Google authentication successful',
@@ -552,6 +683,8 @@ module.exports = {
   register,
   verifyEmail,
   resendVerification,
+  forgotPassword,
+  resetPassword,
   login,
   googleAuth,
   getMe,

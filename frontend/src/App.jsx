@@ -15,6 +15,8 @@ import NotFound from './pages/NotFound';
 import Admin from './pages/Admin';
 import VerifyEmail from './pages/VerifyEmail';
 import Notifications from './pages/Notifications';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
 
 function App() {
   return (
@@ -24,6 +26,8 @@ function App() {
         <Route element={<Layout />}>
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/register" element={<RegisterRoleSelector />} />
           <Route
             path="/register/buyer"

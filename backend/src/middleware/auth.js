@@ -26,10 +26,15 @@ async function authenticate(req, res, next) {
         cooperativeId: true,
         walletAddress: true,
         isActive: true,
+        authVersion: true,
       },
     });
 
-    if (!user || !user.isActive) {
+    if (
+      !user
+      || !user.isActive
+      || (decoded.authVersion ?? 0) !== (user.authVersion ?? 0)
+    ) {
       return res.status(401).json({
         success: false,
         message: 'User not found or inactive',

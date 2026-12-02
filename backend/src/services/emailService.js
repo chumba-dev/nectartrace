@@ -39,4 +39,23 @@ async function sendVerificationEmail({ to, token }) {
   return true;
 }
 
-module.exports = { sendVerificationEmail };
+async function sendPasswordResetEmail({ to, token }) {
+  const smtp = getTransporter();
+  if (!smtp) {
+    logger.warn('Password reset email not sent because SMTP is not configured');
+    return false;
+  }
+
+  const frontendUrl = env.frontendUrl.replace(/\/+$/, '');
+  const resetUrl = `${frontendUrl}/reset-password#token=${encodeURIComponent(token)}`;
+  await smtp.sendMail({
+    from: env.smtp.from,
+    to,
+    subject: 'Reset your NectarTrace password',
+    text: `Reset your NectarTrace password by opening this link: ${resetUrl}\n\nThis link expires in 30 minutes. If you did not request a reset, you can ignore this email.`,
+  });
+  logger.info('Password reset email sent');
+  return true;
+}
+
+module.exports = { sendVerificationEmail, sendPasswordResetEmail };

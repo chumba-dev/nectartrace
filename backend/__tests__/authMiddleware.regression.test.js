@@ -30,6 +30,7 @@ test('authentication selects an active user without selecting the USSD PIN hash'
     role: 'COOPERATIVE_STAFF',
     cooperativeId: 2,
     isActive: true,
+    authVersion: 0,
   });
   const req = { headers: { authorization: 'Bearer token' } };
   const res = createResponse();
@@ -40,6 +41,27 @@ test('authentication selects an active user without selecting the USSD PIN hash'
   const query = mockPrisma.user.findUnique.mock.calls[0][0];
   expect(query.select).not.toHaveProperty('ussdPinHash');
   expect(next).toHaveBeenCalledTimes(1);
+});
+
+test('rejects sessions issued before the user password was reset', async () => {
+  mockVerifyToken.mockReturnValue({ userId: 4, authVersion: 0 });
+  mockPrisma.user.findUnique.mockResolvedValue({
+    id: 4,
+    role: 'BUYER',
+    isActive: true,
+    authVersion: 1,
+  });
+  const res = createResponse();
+  const next = jest.fn();
+
+  await authenticate(
+    { headers: { authorization: 'Bearer old-token' } },
+    res,
+    next
+  );
+
+  expect(res.status).toHaveBeenCalledWith(401);
+  expect(next).not.toHaveBeenCalled();
 });
 
 test('ADMIN bypasses cooperative verification for controller-level checks', async () => {

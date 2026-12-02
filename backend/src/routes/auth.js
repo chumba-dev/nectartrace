@@ -3,6 +3,8 @@ const {
   register,
   verifyEmail,
   resendVerification,
+  forgotPassword,
+  resetPassword,
   login,
   googleAuth,
   getMe,
@@ -15,6 +17,8 @@ const router = express.Router();
 router.post('/register', register);
 router.post('/verify-email', verifyEmail);
 router.post('/resend-verification', resendVerification);
+router.post('/forgot-password', forgotPassword);
+router.post('/reset-password', resetPassword);
 router.post('/login', login);
 router.post('/google', googleAuth);
 router.get('/me', authenticate, getMe);

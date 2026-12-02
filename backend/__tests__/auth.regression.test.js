@@ -11,10 +11,16 @@ const mockPrisma = {
     delete: jest.fn(),
     deleteMany: jest.fn(),
   },
+  passwordResetToken: {
+    upsert: jest.fn(),
+    findUnique: jest.fn(),
+    deleteMany: jest.fn(),
+  },
   $transaction: jest.fn(),
 };
 const mockEmailService = {
   sendVerificationEmail: jest.fn(),
+  sendPasswordResetEmail: jest.fn(),
 };
 
 jest.mock('../src/config/db', () => mockPrisma);
@@ -68,6 +74,7 @@ function user(overrides = {}) {
     passwordHash: 'hashed-password',
     googleId: null,
     emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+    authVersion: 0,
     role: 'BUYER',
     cooperativeId: null,
     cooperative: null,
@@ -84,11 +91,23 @@ beforeEach(() => {
   bcrypt.compare.mockResolvedValue(true);
   signToken.mockReturnValue('signed-token');
   mockEmailService.sendVerificationEmail.mockResolvedValue(true);
+  mockEmailService.sendPasswordResetEmail.mockResolvedValue(true);
   OAuth2Client.mockImplementation(() => ({ verifyIdToken: mockVerifyIdToken }));
   mockPrisma.emailVerificationToken.upsert.mockResolvedValue({ id: 1 });
   mockPrisma.emailVerificationToken.delete.mockResolvedValue({ id: 1 });
   mockPrisma.emailVerificationToken.deleteMany.mockResolvedValue({ count: 1 });
-  mockPrisma.$transaction.mockImplementation(async (operations) => Promise.all(operations));
+  mockPrisma.passwordResetToken.findUnique.mockResolvedValue(null);
+  mockPrisma.passwordResetToken.upsert.mockResolvedValue({ id: 1 });
+  mockPrisma.passwordResetToken.deleteMany.mockResolvedValue({ count: 1 });
+  mockPrisma.$transaction.mockImplementation(async (operation) => {
+    if (typeof operation === 'function') {
+      return operation({
+        passwordResetToken: mockPrisma.passwordResetToken,
+        user: mockPrisma.user,
+      });
+    }
+    return Promise.all(operation);
+  });
 });
 
 describe('public registration and verification', () => {
@@ -280,6 +299,109 @@ describe('identifier login', () => {
 
     expect(response.status).toBe(403);
     expect(response.body.code).toBe('EMAIL_NOT_VERIFIED');
+  });
+});
+
+describe('password reset', () => {
+  test('sends a reset link only to eligible accounts and returns a generic response', async () => {
+    mockPrisma.user.findUnique
+      .mockResolvedValueOnce(user())
+      .mockResolvedValueOnce(null);
+
+    const eligible = await request(app)
+      .post('/auth/forgot-password')
+      .send({ email: ' TEST@example.com ' });
+    const unknown = await request(app)
+      .post('/auth/forgot-password')
+      .send({ email: 'unknown@example.com' });
+
+    expect(eligible.status).toBe(200);
+    expect(unknown.status).toBe(200);
+    expect(eligible.body).toEqual(unknown.body);
+    expect(mockPrisma.passwordResetToken.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: 11 },
+      create: expect.objectContaining({
+        userId: 11,
+        tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+        expiresAt: expect.any(Date),
+      }),
+    }));
+    expect(mockEmailService.sendPasswordResetEmail).toHaveBeenCalledWith(expect.objectContaining({
+      to: 'test@example.com',
+      token: expect.stringMatching(/^[a-f0-9]{64}$/),
+    }));
+    expect(eligible.body).not.toHaveProperty('token');
+  });
+
+  test.each([
+    ['unverified email', { emailVerifiedAt: null }],
+    ['Google-only account', { passwordHash: null, googleId: 'google-id' }],
+    ['inactive account', { isActive: false }],
+  ])('does not issue a reset for an %s', async (_description, overrides) => {
+    mockPrisma.user.findUnique.mockResolvedValue(user(overrides));
+
+    const response = await request(app)
+      .post('/auth/forgot-password')
+      .send({ email: 'test@example.com' });
+
+    expect(response.status).toBe(200);
+    expect(mockPrisma.passwordResetToken.upsert).not.toHaveBeenCalled();
+    expect(mockEmailService.sendPasswordResetEmail).not.toHaveBeenCalled();
+  });
+
+  test('consumes a valid token, updates the password, and invalidates existing sessions', async () => {
+    mockPrisma.passwordResetToken.findUnique.mockResolvedValue({
+      id: 5,
+      userId: 11,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    const response = await request(app)
+      .post('/auth/reset-password')
+      .send({ token: 'raw-reset-token', password: 'new-password' });
+
+    expect(response.status).toBe(200);
+    expect(mockPrisma.passwordResetToken.findUnique).toHaveBeenCalledWith({
+      where: { tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      select: { id: true, userId: true, expiresAt: true },
+    });
+    expect(mockPrisma.passwordResetToken.deleteMany).toHaveBeenCalledWith({
+      where: { id: 5, expiresAt: { gt: expect.any(Date) } },
+    });
+    expect(mockPrisma.user.update).toHaveBeenCalledWith({
+      where: { id: 11 },
+      data: {
+        passwordHash: 'hashed-password',
+        authVersion: { increment: 1 },
+      },
+    });
+  });
+
+  test('rejects expired links without changing the password', async () => {
+    mockPrisma.passwordResetToken.findUnique.mockResolvedValue({
+      id: 5,
+      userId: 11,
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+
+    const response = await request(app)
+      .post('/auth/reset-password')
+      .send({ token: 'expired-token', password: 'new-password' });
+
+    expect(response.status).toBe(400);
+    expect(mockPrisma.passwordResetToken.deleteMany).toHaveBeenCalledWith({
+      where: { id: 5 },
+    });
+    expect(mockPrisma.user.update).not.toHaveBeenCalled();
+  });
+
+  test('rejects passwords shorter than the registration minimum', async () => {
+    const response = await request(app)
+      .post('/auth/reset-password')
+      .send({ token: 'raw-reset-token', password: 'short' });
+
+    expect(response.status).toBe(400);
+    expect(mockPrisma.passwordResetToken.findUnique).not.toHaveBeenCalled();
   });
 });
 
