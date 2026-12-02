@@ -18,6 +18,7 @@ import MonoText from '../components/ui/MonoText';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
+import CooperativeAreaSelect from '../components/CooperativeAreaSelect';
 import BatchRegisterModal from '../components/BatchRegisterModal';
 import ListingCreateModal from '../components/ListingCreateModal';
 import HarvestOffersSection from '../components/HarvestOffersSection';
@@ -212,7 +213,8 @@ function ApplicationForm({ rejectedApplication, onSubmitted }) {
         </h2>
         <p className="mt-2 text-sm leading-6 text-dust">
           Provide the registered organization and blockchain details an
-          administrator will verify.
+          administrator will verify. Select the same ward / sub-county farmers
+          use in USSD; your cooperative appears there after approval.
         </p>
       </div>
 
@@ -254,20 +256,12 @@ function ApplicationForm({ rejectedApplication, onSubmitted }) {
             required
           />
         </div>
-        <div>
-          <label htmlFor="application-ward" className={labelClass}>
-            Ward *
-          </label>
-          <input
-            id="application-ward"
-            name="ward"
-            value={form.ward}
-            onChange={updateField}
-            maxLength="120"
-            className={inputClass}
-            required
-          />
-        </div>
+        <CooperativeAreaSelect
+          id="application-ward"
+          value={form.ward}
+          onChange={updateField}
+          required
+        />
         <div>
           <label htmlFor="application-county" className={labelClass}>
             County

@@ -1,6 +1,7 @@
 const express = require('express');
 const {
   listCooperatives,
+  listCooperativeAreas,
   getCooperative,
   getCooperativeStats,
   createCooperative,
@@ -8,6 +9,7 @@ const {
 const { authenticate, authorize } = require('../middleware/auth');
 
 const router = express.Router();
+router.get('/areas', listCooperativeAreas);
 router.get('/', listCooperatives);
 router.get('/:id', getCooperative);
 router.get('/:id/stats', getCooperativeStats);

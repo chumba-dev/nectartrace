@@ -399,6 +399,28 @@ test('offer cooperative lookup hides unverified records and paginates stable sna
   expect(back).toContain('Select ward / sub-county');
 });
 
+test('Eldama Ravine USSD choice looks up cooperatives by its canonical ward', async () => {
+  addUser();
+  cooperatives = [
+    verifiedCooperative({
+      id: 25,
+      name: 'Koibatek Honey Cooperative',
+      ward: 'Eldama Ravine',
+    }),
+  ];
+  const sessionId = 'eldama-ravine-coop';
+  await event(sessionId, '');
+  await event(sessionId, '4');
+  await event(sessionId, '4*98');
+  await event(sessionId, '4*98*98');
+  const response = await event(sessionId, '4*98*98*1');
+
+  expect(response).toContain('Koibatek Honey Cooperative');
+  expect(mockPrisma.cooperative.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { isVerified: true, ward: 'Eldama Ravine' },
+  }));
+});
+
 test('offer flow rejects non-finite, zero, and excessive kilograms', async () => {
   addUser();
   cooperatives = [verifiedCooperative()];

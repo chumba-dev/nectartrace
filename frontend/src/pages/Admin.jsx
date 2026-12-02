@@ -20,6 +20,7 @@ import MonoText from '../components/ui/MonoText';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
+import CooperativeAreaSelect from '../components/CooperativeAreaSelect';
 
 const SECTION_IDS = new Set([
   'overview',
@@ -1178,7 +1179,9 @@ function CreateCooperativeModal({ isOpen, onClose }) {
       <form onSubmit={handleSubmit} className="space-y-5">
         <p className="text-sm leading-6 text-dust">
           Use only for support or migrated records. New cooperative owners
-          should normally use the application workflow.
+          should normally use the application workflow. Select a ward /
+          sub-county from the USSD location list so farmers can find the
+          cooperative there after it is verified.
         </p>
         {error && (
           <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
@@ -1212,19 +1215,11 @@ function CreateCooperativeModal({ isOpen, onClose }) {
               required
             />
           </div>
-          <div>
-            <label htmlFor="support-coop-ward" className={labelClass}>
-              Ward
-            </label>
-            <input
-              id="support-coop-ward"
-              name="ward"
-              value={form.ward}
-              onChange={updateField}
-              maxLength="120"
-              className={inputClass}
-            />
-          </div>
+          <CooperativeAreaSelect
+            id="support-coop-ward"
+            value={form.ward}
+            onChange={updateField}
+          />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>

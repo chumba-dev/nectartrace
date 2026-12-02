@@ -1,4 +1,5 @@
 const prisma = require('../config/db');
+const { BARINGO_WARDS } = require('../config/baringoAreas');
 
 const publicCooperativeSelect = {
   id: true,
@@ -41,6 +42,13 @@ async function listCooperatives(req, res, next) {
     });
     res.json({ success: true, data: coops });
   } catch (err) { next(err); }
+}
+
+function listCooperativeAreas(req, res) {
+  res.json({
+    success: true,
+    data: BARINGO_WARDS.map(({ ward, subCounty }) => ({ ward, subCounty })),
+  });
 }
 
 async function getCooperative(req, res, next) {
@@ -127,4 +135,10 @@ async function createCooperative(req, res, next) {
   } catch (err) { next(err); }
 }
 
-module.exports = { listCooperatives, getCooperative, getCooperativeStats, createCooperative };
+module.exports = {
+  listCooperatives,
+  listCooperativeAreas,
+  getCooperative,
+  getCooperativeStats,
+  createCooperative,
+};

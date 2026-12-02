@@ -159,6 +159,7 @@ export const pricesApi = {
 };
 
 export const cooperativesApi = {
+  areas: () => api.get('/cooperatives/areas'),
   list: () => api.get('/cooperatives'),
   get: (id) => api.get(`/cooperatives/${id}`),
   stats: (id) => api.get(`/cooperatives/${id}/stats`),
