@@ -212,6 +212,7 @@ test('direct payout uses weighedKg, is same-reference idempotent, and blocks ano
     amount: 1000,
     partyB: '+254712345678',
     reference: 'PAY-DIRECT-1',
+    originatorConversationId: 'NTP1',
   }));
   expect(retried.idempotent).toBe(true);
   expect(mockDaraja.requestB2CPayout).toHaveBeenCalledTimes(1);
@@ -276,6 +277,8 @@ test('an ambiguous provider exception closes the ledger and is never retried aut
     paymentId: mockPayments[0].id,
     errorCode: 'DARAJA_AUTH_FAILED',
     errorName: 'Error',
+    errorStage: 'unknown',
+    httpStatus: null,
   });
   expect(JSON.stringify(mockLogger.warn.mock.calls)).not.toContain('network detail must not escape');
 

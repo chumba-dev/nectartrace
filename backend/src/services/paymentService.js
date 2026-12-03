@@ -300,6 +300,7 @@ async function initiatePayoutForOffer({ offer, reference, farmer: suppliedFarmer
       partyB: farmer.mpesaNumber,
       reference: normalizedReference,
       remarks: `NectarTrace ${purpose} ${normalizedReference}`,
+      originatorConversationId: `NTP${created.id}`,
     });
     const submittedAt = new Date();
     const transition = await prisma.payment.updateMany({
@@ -349,10 +350,18 @@ async function initiatePayoutForOffer({ offer, reference, farmer: suppliedFarmer
     const errorName = typeof err?.name === 'string' && /^[A-Za-z][A-Za-z0-9]{0,40}$/.test(err.name)
       ? err.name
       : 'Error';
+    const errorStage = ['oauth', 'b2c'].includes(err?.stage) ? err.stage : 'unknown';
+    const httpStatus = Number.isInteger(err?.httpStatus)
+      && err.httpStatus >= 100
+      && err.httpStatus <= 599
+      ? err.httpStatus
+      : null;
     logger.warn('Daraja B2C request failed', {
       paymentId: created.id,
       errorCode,
       errorName,
+      errorStage,
+      httpStatus,
     });
     throw new PaymentServiceError(
       502,

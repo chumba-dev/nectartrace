@@ -5,10 +5,12 @@ const TOKEN_EXPIRY_SKEW_SECONDS = 60;
 const DEFAULT_TIMEOUT_MS = 10000;
 
 class DarajaServiceError extends Error {
-  constructor(message, code) {
+  constructor(message, code, { stage = null, httpStatus = null } = {}) {
     super(message);
     this.name = 'DarajaServiceError';
     this.code = code;
+    this.stage = stage;
+    this.httpStatus = httpStatus;
   }
 }
 
@@ -99,16 +101,24 @@ function createDarajaService({
 } = {}) {
   let tokenCache = null;
 
-  async function fetchWithTimeout(url, options) {
+  async function fetchWithTimeout(url, options, stage) {
     if (typeof fetchImpl !== 'function') {
-      throw new DarajaServiceError('Fetch is unavailable', 'DARAJA_FETCH_UNAVAILABLE');
+      throw new DarajaServiceError(
+        'Fetch is unavailable',
+        'DARAJA_FETCH_UNAVAILABLE',
+        { stage }
+      );
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       return await fetchImpl(url, { ...options, signal: controller.signal });
     } catch (err) {
-      throw new DarajaServiceError('Daraja request did not complete', 'DARAJA_REQUEST_FAILED');
+      throw new DarajaServiceError(
+        'Daraja request did not complete',
+        'DARAJA_REQUEST_FAILED',
+        { stage }
+      );
     } finally {
       clearTimeout(timer);
     }
@@ -132,10 +142,15 @@ function createDarajaService({
           Accept: 'application/json',
           Authorization: `Basic ${credentials}`,
         },
-      }
+      },
+      'oauth'
     );
     if (!successfulResponse(response)) {
-      throw new DarajaServiceError('Daraja authentication failed', 'DARAJA_AUTH_FAILED');
+      throw new DarajaServiceError(
+        'Daraja authentication failed',
+        'DARAJA_AUTH_FAILED',
+        { stage: 'oauth', httpStatus: response.status }
+      );
     }
     const body = await jsonResponse(response);
     const accessToken = typeof body.access_token === 'string' ? body.access_token.trim() : '';
@@ -151,13 +166,24 @@ function createDarajaService({
     return accessToken;
   }
 
-  async function requestB2CPayout({ amount, partyB, reference, remarks }) {
+  async function requestB2CPayout({
+    amount,
+    partyB,
+    reference,
+    remarks,
+    originatorConversationId,
+  }) {
     requiredConfig(config);
     const baseUrl = sandboxBaseUrl(config.baseUrl);
     if (!Number.isSafeInteger(amount) || amount <= 0) {
       throw new DarajaServiceError('Amount must be a positive whole KES value', 'INVALID_DARAJA_AMOUNT');
     }
     const safeReference = safeText(reference, 'Reference', 80);
+    const safeOriginatorConversationId = safeText(
+      originatorConversationId,
+      'OriginatorConversationID',
+      19
+    );
     const safeRemarks = safeText(
       remarks || `NectarTrace payout ${safeReference}`,
       'Remarks',
@@ -165,6 +191,7 @@ function createDarajaService({
     );
     const token = await getAccessToken();
     const payload = {
+      OriginatorConversationID: safeOriginatorConversationId,
       InitiatorName: config.initiatorName,
       SecurityCredential: config.securityCredential,
       CommandID: 'BusinessPayment',
@@ -177,21 +204,33 @@ function createDarajaService({
       Occasion: safeReference,
     };
 
-    const response = await fetchWithTimeout(`${baseUrl}/mpesa/b2c/v3/paymentrequest`, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
+    const response = await fetchWithTimeout(
+      `${baseUrl}/mpesa/b2c/v3/paymentrequest`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
       },
-      body: JSON.stringify(payload),
-    });
+      'b2c'
+    );
     if (!successfulResponse(response)) {
-      throw new DarajaServiceError('Daraja payout request failed', 'DARAJA_REQUEST_FAILED');
+      throw new DarajaServiceError(
+        'Daraja payout request failed',
+        'DARAJA_REQUEST_FAILED',
+        { stage: 'b2c', httpStatus: response.status }
+      );
     }
     const body = await jsonResponse(response);
     if (String(body.ResponseCode ?? '') !== '0') {
-      throw new DarajaServiceError('Daraja did not accept the payout', 'DARAJA_REQUEST_REJECTED');
+      throw new DarajaServiceError(
+        'Daraja did not accept the payout',
+        'DARAJA_REQUEST_REJECTED',
+        { stage: 'b2c' }
+      );
     }
 
     return {

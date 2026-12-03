@@ -47,11 +47,13 @@ test('Daraja client caches OAuth and sends a normalized BusinessPayment payload'
     amount: 1250,
     partyB: '+254712345678',
     reference: 'PAY-ONE',
+    originatorConversationId: 'NTP1',
   });
   await client.requestB2CPayout({
     amount: 500,
     partyB: '0712345678',
     reference: 'PAY-TWO',
+    originatorConversationId: 'NTP2',
   });
 
   expect(first).toEqual(expect.objectContaining({
@@ -65,6 +67,7 @@ test('Daraja client caches OAuth and sends a normalized BusinessPayment payload'
   );
   const payload = JSON.parse(fetchImpl.mock.calls[1][1].body);
   expect(payload).toEqual(expect.objectContaining({
+    OriginatorConversationID: 'NTP1',
     CommandID: 'BusinessPayment',
     Amount: 1250,
     PartyA: '600000',
@@ -74,6 +77,28 @@ test('Daraja client caches OAuth and sends a normalized BusinessPayment payload'
     Occasion: 'PAY-ONE',
   }));
   expect(payload).not.toHaveProperty('ConsumerSecret');
+});
+
+test('Daraja errors identify the request stage and HTTP status without response bodies', async () => {
+  const fetchImpl = jest.fn()
+    .mockResolvedValueOnce(jsonResponse({ access_token: 'token-one', expires_in: 3600 }))
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 400,
+      json: jest.fn().mockResolvedValue({ errorMessage: 'private provider detail' }),
+    });
+  const client = createDarajaService({ fetchImpl, config });
+
+  await expect(client.requestB2CPayout({
+    amount: 1250,
+    partyB: '+254712345678',
+    reference: 'PAY-ONE',
+    originatorConversationId: 'NTP1',
+  })).rejects.toMatchObject({
+    code: 'DARAJA_REQUEST_FAILED',
+    stage: 'b2c',
+    httpStatus: 400,
+  });
 });
 
 test('Daraja client rejects a live base URL before fetch', async () => {
