@@ -55,17 +55,18 @@ const mockSmsService = {
 };
 
 const mockBcrypt = { compare: jest.fn() };
+const mockLogger = {
+  info: jest.fn(),
+  warn: jest.fn(),
+  error: jest.fn(),
+};
 
 jest.mock('../src/config/db', () => mockPrisma);
 jest.mock('../src/services/darajaService', () => mockDaraja);
 jest.mock('../src/services/offerService', () => mockOfferService);
 jest.mock('../src/services/smsService', () => mockSmsService);
 jest.mock('bcryptjs', () => mockBcrypt);
-jest.mock('../src/utils/logger', () => ({
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn(),
-}));
+jest.mock('../src/utils/logger', () => mockLogger);
 
 const paymentService = require('../src/services/paymentService');
 
@@ -253,7 +254,9 @@ test('payout is blocked until the farmer has confirmed payment details', async (
 });
 
 test('an ambiguous provider exception closes the ledger and is never retried automatically', async () => {
-  mockDaraja.requestB2CPayout.mockRejectedValue(new Error('network detail must not escape'));
+  const providerError = new Error('network detail must not escape');
+  providerError.code = 'DARAJA_AUTH_FAILED';
+  mockDaraja.requestB2CPayout.mockRejectedValue(providerError);
 
   await expect(paymentService.initiatePayout({
     offerIdentifier: OFFER_ID,
@@ -269,6 +272,12 @@ test('an ambiguous provider exception closes the ledger and is never retried aut
     resultDescription: paymentService.SAFE_PROVIDER_FAILURE,
     failedAt: expect.any(Date),
   }));
+  expect(mockLogger.warn).toHaveBeenCalledWith('Daraja B2C request failed', {
+    paymentId: mockPayments[0].id,
+    errorCode: 'DARAJA_AUTH_FAILED',
+    errorName: 'Error',
+  });
+  expect(JSON.stringify(mockLogger.warn.mock.calls)).not.toContain('network detail must not escape');
 
   const retried = await paymentService.initiatePayout({
     offerIdentifier: OFFER_ID,

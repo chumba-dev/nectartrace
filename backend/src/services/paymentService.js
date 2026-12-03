@@ -343,7 +343,17 @@ async function initiatePayoutForOffer({ offer, reference, farmer: suppliedFarmer
     if (failed?.status === 'failed') {
       await sendFailureSms(farmer, failed, SAFE_PROVIDER_FAILURE);
     }
-    logger.warn('Daraja B2C request failed', { paymentId: created.id });
+    const errorCode = typeof err?.code === 'string' && /^[A-Z0-9_]{1,60}$/.test(err.code)
+      ? err.code
+      : 'UNEXPECTED';
+    const errorName = typeof err?.name === 'string' && /^[A-Za-z][A-Za-z0-9]{0,40}$/.test(err.name)
+      ? err.name
+      : 'Error';
+    logger.warn('Daraja B2C request failed', {
+      paymentId: created.id,
+      errorCode,
+      errorName,
+    });
     throw new PaymentServiceError(
       502,
       'Payout submission failed; manual reconciliation is required',
