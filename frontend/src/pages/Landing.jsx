@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import ListingImage from '../components/ListingImage';
 import Skeleton from '../components/ui/Skeleton';
 import { listingsApi } from '../lib/api';
+import { getListingTitle } from '../lib/listingTitle';
 
 const primaryAction =
   'inline-flex items-center justify-center rounded-md bg-beeswax px-8 py-3.5 font-body text-base font-semibold text-obsidian transition duration-200 hover:-translate-y-px hover:bg-[#f0aa22]';
@@ -76,6 +77,8 @@ function SectionHeading({ label, children, className = '' }) {
 }
 
 function ListingPreviewCard({ listing, delay }) {
+  const title = getListingTitle(listing);
+
   return (
     <Reveal delay={delay} className="h-full">
       <Link
@@ -85,7 +88,7 @@ function ListingPreviewCard({ listing, delay }) {
         <ListingImage
           src={listing.imageUrl}
           alt={`${listing.cooperative.name} honey from ${listing.batch.village}`}
-          className="h-52 w-full bg-ivory/[0.03] p-5 object-contain transition duration-300 group-hover:scale-[1.02]"
+          className="h-52 w-full rounded-lg bg-white p-5 object-contain transition duration-300 group-hover:scale-[1.02]"
         />
         <div className="flex flex-1 flex-col p-5">
           <p className="mb-2 flex items-center gap-1.5 text-xs font-medium tracking-[0.04em] text-dust">
@@ -93,8 +96,13 @@ function ListingPreviewCard({ listing, delay }) {
             {listing.batch.village}, Baringo
           </p>
           <h3 className="mb-3 font-display text-lg font-bold text-ivory">
-            {listing.description || `${listing.cooperative.name} honey`}
+            {title}
           </h3>
+          {listing.title?.trim() && listing.description?.trim() && (
+            <p className="mb-3 line-clamp-2 text-sm text-dust">
+              {listing.description.trim()}
+            </p>
+          )}
           <span className="inline-flex w-fit items-center gap-1 rounded-full bg-sage px-3 py-1 text-[0.68rem] font-semibold tracking-wide text-[#d4e8d0]">
             <span aria-hidden="true">✓</span> Blockchain verified
           </span>

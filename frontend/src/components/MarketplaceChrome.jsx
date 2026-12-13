@@ -5,8 +5,11 @@ export function MarketplaceHeader() {
   return (
     <header className="nt-mp-header">
       <div className="nt-mp-wrap nt-mp-header-inner">
-        <Link className="nt-mp-logo" to="/marketplace">
-          Nectar<span>Trace</span>
+        <Link
+          to="/"
+          className="font-display text-xl font-bold tracking-tight text-ivory"
+        >
+          Nectar<span className="text-beeswax">Trace</span>
         </Link>
         <span className="nt-mp-pill">Marketplace</span>
       </div>

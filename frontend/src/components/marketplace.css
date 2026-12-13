@@ -149,17 +149,6 @@
   justify-content: space-between;
 }
 
-.nt-mp-logo {
-  font:
-    800 21px 'Playfair Display',
-    Georgia,
-    serif;
-}
-
-.nt-mp-logo span {
-  color: var(--nt-amber);
-}
-
 .nt-mp-pill {
   border: 1px solid var(--nt-line);
   border-radius: 999px;

@@ -1,7 +1,10 @@
 const mockRpcUrl = 'https://rpc.example.test/private-api-token';
 const mockContractAddress = '0x1111111111111111111111111111111111111111';
 const mockLotIdsHash = `0x${'ab'.repeat(32)}`;
-const mockProvider = { kind: 'provider' };
+const mockProvider = {
+  kind: 'provider',
+  getTransactionReceipt: jest.fn(),
+};
 const mockReadContract = {
   batchIdExists: jest.fn(),
   getBatch: jest.fn(),
@@ -61,6 +64,10 @@ beforeEach(() => {
     timestamp: 1795046400n,
   });
   mockReadContract.connect.mockReturnValue(mockWriteContract);
+  mockProvider.getTransactionReceipt.mockResolvedValue({
+    hash: `0x${'aa'.repeat(32)}`,
+    blockNumber: 44,
+  });
   mockWallet.mockImplementation(() => ({
     address: '0x2222222222222222222222222222222222222222',
   }));
@@ -91,6 +98,16 @@ test('public chain reads initialize with provider only and preserve fractional k
   );
   expect(mockWallet).not.toHaveBeenCalled();
   expect(JSON.stringify(mockLogger.info.mock.calls)).not.toContain(mockRpcUrl);
+});
+
+test('batch proof metadata reads the block number from the transaction receipt', async () => {
+  const txHash = `0x${'aa'.repeat(32)}`;
+
+  await expect(blockchain.getTransactionMetadata(txHash)).resolves.toEqual({
+    txHash,
+    blockNumber: 44,
+  });
+  expect(mockProvider.getTransactionReceipt).toHaveBeenCalledWith(txHash);
 });
 
 test('manual ABI exposes only aggregate batch fields and the lot commitment', () => {

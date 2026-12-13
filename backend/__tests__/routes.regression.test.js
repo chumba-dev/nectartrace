@@ -3,6 +3,7 @@ jest.mock('../src/controllers/batchController', () => ({
   listBatches: jest.fn((req, res) => res.json({ handler: 'listBatches' })),
   getBatch: jest.fn((req, res) => res.json({ handler: 'getBatch' })),
   verifyBatch: jest.fn((req, res) => res.json({ handler: 'verifyBatch' })),
+  reportSuspiciousJar: jest.fn((req, res) => res.status(201).json({ handler: 'reportSuspiciousJar' })),
   getMyBatches: jest.fn((req, res) => res.json({ handler: 'getMyBatches' })),
   updateStatus: jest.fn((req, res) => res.json({ handler: 'updateStatus' })),
   getBatchQR: jest.fn((req, res) => res.json({ handler: 'getBatchQR' })),
@@ -149,6 +150,14 @@ test('GET /batches/my dispatches to getMyBatches before the parameter route', as
   expect(response.body.handler).toBe('getMyBatches');
   expect(batchController.getMyBatches).toHaveBeenCalledTimes(1);
   expect(batchController.getBatch).not.toHaveBeenCalled();
+});
+
+test('POST /batches/:batchId/reports dispatches to the public report handler', async () => {
+  const response = await request(app).post('/batches/BAR-2026-099/reports').send({});
+
+  expect(response.status).toBe(201);
+  expect(response.body.handler).toBe('reportSuspiciousJar');
+  expect(batchController.reportSuspiciousJar).toHaveBeenCalledTimes(1);
 });
 
 test('PUT /admin/cooperatives/:id/verify dispatches to the admin verification controller', async () => {

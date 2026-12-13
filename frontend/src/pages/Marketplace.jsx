@@ -8,6 +8,7 @@ import EmptyState from '../components/ui/EmptyState';
 import Button from '../components/ui/Button';
 import MarketplaceImage from '../components/MarketplaceImage';
 import RatingStars from '../components/RatingStars';
+import { getListingTitle } from '../lib/listingTitle';
 
 const MARKETPLACE_REVIEWS_ENABLED = true;
 
@@ -28,14 +29,6 @@ function getHarvestTimestamp(listing) {
 function formatNumber(value) {
   const number = Number(value);
   return Number.isFinite(number) ? number.toLocaleString('en-KE') : '—';
-}
-
-function getListingTitle(listing) {
-  const title = listing.title?.trim();
-  if (title) return title;
-  const description = listing.description?.trim();
-  if (description) return description.split(/[.!?\n]/, 1)[0].slice(0, 80);
-  return `${listing.cooperative?.name || 'Baringo'} Honey`;
 }
 
 export default function Marketplace() {

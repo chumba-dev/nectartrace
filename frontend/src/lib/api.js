@@ -138,6 +138,7 @@ export const batchesApi = {
   list: (params) => api.get('/batches', { params }),
   get: (batchId) => api.get(`/batches/${batchId}`),
   verify: (batchId) => api.get(`/batches/${batchId}/verify`),
+  report: (batchId) => api.post(`/batches/${batchId}/reports`),
   create: (data) => api.post('/batches', data),
   myBatches: () => api.get('/batches/my'),
   updateStatus: (batchId, status) =>

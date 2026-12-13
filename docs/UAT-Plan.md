@@ -33,8 +33,10 @@
 9. Verify a buyer cannot cancel after the cooperative confirms the order
 10. Submit a review, edit it within 7 days, and verify it appears publicly
 11. Report a suspicious review or a private problem with an order
-12. Scan QR code to verify
-13. Sort and paginate listing reviews; verify the count and average remain correct
+12. Scan a batch QR code and verify matching database/on-chain details, cooperative access, transaction proof, and scan activity
+13. Verify unknown batch IDs, changed database fields, and removed cooperative access show distinct failure states
+14. Report a suspicious jar and confirm the report is accepted without collecting scan IP addresses
+15. Sort and paginate listing reviews; verify the count and average remain correct
 
 ### For Cooperative Staff (Order Lifecycle)
 1. Confirm a pending order and verify `confirmedAt` is returned

@@ -6,6 +6,52 @@ const QRCode = require('qrcode');
 const { validateBatchInput } = require('../utils/batchValidation');
 const { computeLotIdsHash } = require('../utils/lotIdsHash');
 
+function dateOnly(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+}
+
+function compareBatchRecords(onChain, batch) {
+  if (!onChain || !batch || !batch.cooperative || !batch.lotIdsHash) {
+    return {
+      matches: false,
+      lotIdsHashMatches: false,
+      recomputedLotIdsHash: null,
+    };
+  }
+
+  const recomputedLotIdsHash = batch.offers.length
+    ? computeLotIdsHash(batch.offers.map((offer) => offer.id))
+    : null;
+
+  const databaseMoisture = Number(batch.moistureContent);
+  const databaseWeightKg = Number(batch.weightKg);
+  const chainMoisture = Number(onChain.moisturePercent);
+  const chainWeightKg = Number(onChain.weightKg);
+
+  const lotIdsHashMatches = Boolean(
+    recomputedLotIdsHash
+      && batch.lotIdsHash.toLowerCase() === recomputedLotIdsHash
+      && onChain.lotIdsHash.toLowerCase() === recomputedLotIdsHash
+  );
+  const fieldsMatch = onChain.batchId === batch.batchId
+    && onChain.village === batch.village
+    && onChain.cooperativeName === batch.cooperative.name
+    && Number.isFinite(databaseMoisture)
+    && Number.isFinite(chainMoisture)
+    && Math.round(databaseMoisture * 10) === Math.round(chainMoisture * 10)
+    && Number.isFinite(databaseWeightKg)
+    && Number.isFinite(chainWeightKg)
+    && Math.round(databaseWeightKg * 1000) === Math.round(chainWeightKg * 1000)
+    && dateOnly(batch.harvestDate) === onChain.harvestDate;
+
+  return {
+    matches: fieldsMatch && lotIdsHashMatches,
+    lotIdsHashMatches,
+    recomputedLotIdsHash,
+  };
+}
+
 const publicCooperativeSelect = {
   id: true,
   name: true,
@@ -287,6 +333,7 @@ async function createBatch(req, res, next) {
             weightKg,
             pricePerKg: parsedPrice,
             blockchainTxHash: blockchainResult.txHash,
+            blockchainBlock: blockchainResult.blockNumber,
             lotIdsHash,
             createdByUserId: req.user.id,
           },
@@ -407,26 +454,11 @@ async function getBatch(req, res, next) {
 }
 
 // GET /api/batches/:batchId/verify
-// Reads directly from blockchain — independent of DB
 async function verifyBatch(req, res, next) {
   const { batchId } = req.params;
+  let onChain;
   try {
-    const onChain = await blockchain.getBatchFromChain(batchId);
-
-    if (!onChain) {
-      return res.status(404).json({
-        success: false,
-        message: 'Batch not found on blockchain',
-        verified: false,
-      });
-    }
-
-    res.json({
-      success: true,
-      verified: true,
-      data: onChain,
-      message: 'Batch verified on blockchain',
-    });
+    onChain = await blockchain.getBatchFromChain(batchId);
   } catch (err) {
     logger.error('Public blockchain batch read failed', { batchId });
     return res.status(502).json({
@@ -434,6 +466,158 @@ async function verifyBatch(req, res, next) {
       verified: false,
       message: 'Blockchain verification is temporarily unavailable',
     });
+  }
+
+  if (!onChain) {
+    return res.json({
+      success: true,
+      verified: false,
+      status: 'not_found',
+      message: 'No on-chain record was found for this batch',
+      data: { batchId },
+    });
+  }
+
+  try {
+    const batch = await prisma.honeyBatch.findUnique({
+      where: { batchId },
+      include: {
+        cooperative: {
+          select: { name: true, village: true, walletAddress: true },
+        },
+        offers: {
+          select: { id: true, farmerId: true, verifiedAt: true },
+        },
+        listings: {
+          select: { id: true, isAvailable: true, createdAt: true },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+
+    const integrity = compareBatchRecords(onChain, batch);
+    const recordMatches = integrity.matches;
+    let cooperativeHasRole = null;
+    if (batch) {
+      try {
+        cooperativeHasRole = await blockchain.isCooperative(batch.cooperative.walletAddress);
+      } catch (err) {
+        logger.error('Public cooperative role check failed', { batchId });
+        return res.status(502).json({
+          success: false,
+          verified: false,
+          message: 'Cooperative access status is temporarily unavailable',
+        });
+      }
+    }
+
+    let scanActivity = { count: null, firstScannedAt: null };
+    if (batch) {
+      await prisma.batchScan.create({ data: { batchId } });
+      const scanAggregate = await prisma.batchScan.aggregate({
+        where: { batchId },
+        _count: { _all: true },
+        _min: { scannedAt: true },
+      });
+      scanActivity = {
+        count: scanAggregate._count._all,
+        firstScannedAt: scanAggregate._min.scannedAt,
+      };
+    }
+
+    let receiptBlock = null;
+    if (batch && batch.blockchainBlock == null && batch.blockchainTxHash) {
+      const receipt = await blockchain.getTransactionMetadata(batch.blockchainTxHash);
+      receiptBlock = receipt?.blockNumber ?? null;
+    }
+
+    const activeListing = batch?.listings.find((listing) => listing.isAvailable) || null;
+    const verifiedAt = batch?.offers
+      .map((offer) => offer.verifiedAt)
+      .filter(Boolean)
+      .sort((left, right) => left - right)
+      .at(-1) || null;
+    const status = !recordMatches
+      ? 'record_changed'
+      : cooperativeHasRole
+        ? 'verified'
+        : 'cooperative_removed';
+
+    return res.json({
+      success: true,
+      verified: status === 'verified',
+      status,
+      message: status === 'verified'
+        ? 'The on-chain and database records match'
+        : status === 'cooperative_removed'
+          ? 'The record matches, but the cooperative no longer has recording access'
+          : 'The database record does not match the on-chain record',
+      data: {
+        batchId: onChain.batchId,
+        chain: onChain,
+        database: batch
+          ? {
+            batchId: batch.batchId,
+            village: batch.village,
+            cooperativeName: batch.cooperative.name,
+            moisturePercent: batch.moistureContent,
+            weightKg: batch.weightKg,
+            harvestDate: dateOnly(batch.harvestDate),
+            lotIdsHash: batch.lotIdsHash,
+          }
+          : null,
+        recordMatches,
+        lotIdsHashMatches: integrity.lotIdsHashMatches,
+        recomputedLotIdsHash: integrity.recomputedLotIdsHash,
+        cooperative: batch
+          ? {
+            name: batch.cooperative.name,
+            walletAddress: batch.cooperative.walletAddress,
+            hasRole: cooperativeHasRole,
+          }
+          : null,
+        transactionHash: batch?.blockchainTxHash || null,
+        blockNumber: batch?.blockchainBlock ?? receiptBlock,
+        contractAddress: process.env.CONTRACT_ADDRESS || null,
+        scanCount: scanActivity.count,
+        firstScannedAt: scanActivity.firstScannedAt,
+        checkedAt: new Date().toISOString(),
+        farmerCount: batch ? new Set(batch.offers.map((offer) => offer.farmerId)).size : null,
+        journey: {
+          harvestedAt: batch ? dateOnly(batch.harvestDate) : onChain.harvestDate,
+          weighedAt: verifiedAt,
+          recordedAt: onChain.timestamp,
+          listedAt: batch?.listings[0]?.createdAt || null,
+        },
+        listingId: activeListing?.id || null,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// POST /api/batches/:batchId/reports
+async function reportSuspiciousJar(req, res, next) {
+  try {
+    const { batchId } = req.params;
+    if (typeof batchId !== 'string' || !batchId.trim() || batchId.length > 120) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid batch ID is required',
+      });
+    }
+
+    await prisma.suspiciousJarReport.create({
+      data: { batchId: batchId.trim() },
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Thank you. The suspicious jar has been reported.',
+    });
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -503,6 +687,7 @@ module.exports = {
   getMyBatches,
   updateStatus,
   getBatchQR,
+  reportSuspiciousJar,
 };
 
 

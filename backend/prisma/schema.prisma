@@ -292,6 +292,7 @@ model HoneyBatch {
   weightKg         Float
   pricePerKg       Float?
   blockchainTxHash String?     @unique
+  blockchainBlock  Int?
   lotIdsHash       String?     @unique
   qrCodeUrl        String?
   status           BatchStatus @default(AVAILABLE)
@@ -303,9 +304,28 @@ model HoneyBatch {
   listings    Listing[]
   offers      Offer[]
   reviews     Review[]
+  scans       BatchScan[]
 
   @@index([cooperativeId])
   @@index([status])
+}
+
+model BatchScan {
+  id        Int      @id @default(autoincrement())
+  batchId   String
+  scannedAt DateTime @default(now())
+
+  batch HoneyBatch @relation(fields: [batchId], references: [batchId], onDelete: Cascade)
+
+  @@index([batchId, scannedAt])
+}
+
+model SuspiciousJarReport {
+  id        Int      @id @default(autoincrement())
+  batchId   String
+  createdAt DateTime @default(now())
+
+  @@index([batchId, createdAt])
 }
 
 model Offer {

@@ -4,6 +4,13 @@ const mockPrisma = {
     findUnique: jest.fn(),
     create: jest.fn(),
   },
+  batchScan: {
+    create: jest.fn(),
+    aggregate: jest.fn(),
+  },
+  suspiciousJarReport: {
+    create: jest.fn(),
+  },
   offer: {
     findMany: jest.fn(),
     updateMany: jest.fn(),
@@ -14,6 +21,8 @@ const mockPrisma = {
 const mockBlockchain = {
   recordBatchOnChain: jest.fn(),
   getBatchFromChain: jest.fn(),
+  isCooperative: jest.fn(),
+  getTransactionMetadata: jest.fn(),
 };
 
 jest.mock('../src/config/db', () => mockPrisma);
@@ -106,6 +115,14 @@ beforeEach(() => {
     blockNumber: 12,
     gasUsed: '123',
   });
+  mockBlockchain.isCooperative.mockResolvedValue(true);
+  mockBlockchain.getTransactionMetadata.mockResolvedValue({ blockNumber: 12 });
+  mockPrisma.batchScan.create.mockResolvedValue({});
+  mockPrisma.batchScan.aggregate.mockResolvedValue({
+    _count: { _all: 1 },
+    _min: { scannedAt: new Date('2026-11-22T06:14:00.000Z') },
+  });
+  mockPrisma.suspiciousJarReport.create.mockResolvedValue({ id: 1 });
   mockPrisma.honeyBatch.create.mockImplementation(async ({ data }) => ({
     id: 9,
     ...data,
@@ -372,13 +389,52 @@ test('staff cannot select a cooperative outside their active membership', async 
   expect(mockBlockchain.recordBatchOnChain).not.toHaveBeenCalled();
 });
 
-test('GET /batches/:batchId/verify is public and returns aggregate details plus hash', async () => {
-  mockBlockchain.getBatchFromChain.mockResolvedValue({
+function verificationBatch(overrides = {}) {
+  return {
+    id: 9,
     batchId: 'BAR-2026-001',
+    village: 'Kabarnet',
+    harvestDate: new Date('2026-11-18T00:00:00.000Z'),
+    moistureContent: 18.5,
+    weightKg: 20,
+    blockchainTxHash: '0xtransaction',
+    blockchainBlock: 44,
+    lotIdsHash: expectedLotIdsHash,
+    cooperative: {
+      name: 'Baringo Honey Cooperative',
+      village: 'Kabarnet',
+      walletAddress: '0x1111111111111111111111111111111111111111',
+    },
+    offers: [
+      { id: firstOfferId, farmerId: 4, verifiedAt: new Date('2026-11-20T08:00:00.000Z') },
+      { id: secondOfferId, farmerId: 6, verifiedAt: new Date('2026-11-20T09:00:00.000Z') },
+    ],
+    listings: [
+      { id: 17, isAvailable: true, createdAt: new Date('2026-11-22T08:00:00.000Z') },
+    ],
+    ...overrides,
+  };
+}
+
+function verificationChain(overrides = {}) {
+  return {
+    batchId: 'BAR-2026-001',
+    village: 'Kabarnet',
     cooperativeName: 'Baringo Honey Cooperative',
     moisturePercent: 18.5,
     weightKg: 20,
+    harvestDate: '2026-11-18',
     lotIdsHash: expectedLotIdsHash,
+    verifiedBy: '0x2222222222222222222222222222222222222222',
+    timestamp: '2026-11-21T06:14:00.000Z',
+    ...overrides,
+  };
+}
+
+test('GET /batches/:batchId/verify compares database and chain and returns privacy-safe proof details', async () => {
+  mockPrisma.honeyBatch.findUnique.mockResolvedValue(verificationBatch());
+  mockBlockchain.getBatchFromChain.mockResolvedValue({
+    ...verificationChain(),
   });
 
   const response = await request(app).get('/batches/BAR-2026-001/verify');
@@ -387,13 +443,104 @@ test('GET /batches/:batchId/verify is public and returns aggregate details plus 
   expect(response.body).toEqual(expect.objectContaining({
     success: true,
     verified: true,
+    status: 'verified',
     data: expect.objectContaining({
       batchId: 'BAR-2026-001',
-      weightKg: 20,
-      moisturePercent: 18.5,
-      lotIdsHash: expectedLotIdsHash,
+      recordMatches: true,
+      transactionHash: '0xtransaction',
+      blockNumber: 44,
+      farmerCount: 2,
+      listingId: 17,
+      scanCount: 1,
+      chain: expect.objectContaining({
+        weightKg: 20,
+        moisturePercent: 18.5,
+        lotIdsHash: expectedLotIdsHash,
+      }),
     }),
   }));
-  expect(response.body.data).not.toHaveProperty('offerIds');
+  expect(response.body.data).not.toHaveProperty('offers');
+  expect(JSON.stringify(response.body)).not.toMatch(/farmerId|phone|ipAddress/i);
   expect(mockBlockchain.getBatchFromChain).toHaveBeenCalledWith('BAR-2026-001');
+  expect(mockBlockchain.isCooperative).toHaveBeenCalledWith(
+    '0x1111111111111111111111111111111111111111'
+  );
+  expect(mockPrisma.batchScan.create).toHaveBeenCalledWith({
+    data: { batchId: 'BAR-2026-001' },
+  });
+});
+
+test('verification reports changed batch fields instead of claiming the record is verified', async () => {
+  mockPrisma.honeyBatch.findUnique.mockResolvedValue(
+    verificationBatch({ moistureContent: 22 })
+  );
+  mockBlockchain.getBatchFromChain.mockResolvedValue(verificationChain());
+
+  const response = await request(app).get('/batches/BAR-2026-001/verify');
+
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual(expect.objectContaining({
+    verified: false,
+    status: 'record_changed',
+    data: expect.objectContaining({ recordMatches: false }),
+  }));
+});
+
+test('verification recomputes the offer commitment from current batch relations', async () => {
+  mockPrisma.honeyBatch.findUnique.mockResolvedValue(
+    verificationBatch({
+      offers: [
+        { id: firstOfferId, farmerId: 4, verifiedAt: null },
+        { id: 12, farmerId: 6, verifiedAt: null },
+      ],
+    })
+  );
+  mockBlockchain.getBatchFromChain.mockResolvedValue(verificationChain());
+
+  const response = await request(app).get('/batches/BAR-2026-001/verify');
+
+  expect(response.body.status).toBe('record_changed');
+  expect(response.body.data).toEqual(expect.objectContaining({
+    recordMatches: false,
+    lotIdsHashMatches: false,
+    recomputedLotIdsHash: expect.any(String),
+  }));
+});
+
+test('verification reports a removed cooperative role only after the record matches', async () => {
+  mockPrisma.honeyBatch.findUnique.mockResolvedValue(verificationBatch());
+  mockBlockchain.getBatchFromChain.mockResolvedValue(verificationChain());
+  mockBlockchain.isCooperative.mockResolvedValue(false);
+
+  const response = await request(app).get('/batches/BAR-2026-001/verify');
+
+  expect(response.body).toEqual(expect.objectContaining({
+    verified: false,
+    status: 'cooperative_removed',
+  }));
+});
+
+test('missing on-chain batch returns the not-found state without adding scan activity', async () => {
+  mockBlockchain.getBatchFromChain.mockResolvedValue(null);
+
+  const response = await request(app).get('/batches/BAR-2026-099/verify');
+
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual(expect.objectContaining({
+    verified: false,
+    status: 'not_found',
+    data: { batchId: 'BAR-2026-099' },
+  }));
+  expect(mockPrisma.batchScan.create).not.toHaveBeenCalled();
+});
+
+test('public suspicious jar reports store the batch ID without identity or network fields', async () => {
+  const response = await request(app)
+    .post('/batches/BAR-2026-099/reports')
+    .send({});
+
+  expect(response.status).toBe(201);
+  expect(mockPrisma.suspiciousJarReport.create).toHaveBeenCalledWith({
+    data: { batchId: 'BAR-2026-099' },
+  });
 });

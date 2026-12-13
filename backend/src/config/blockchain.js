@@ -201,6 +201,17 @@ async function isCooperative(address) {
   return contract.hasRole(role, address);
 }
 
+async function getTransactionMetadata(txHash) {
+  if (!ethers.isHexString(txHash, 32)) {
+    throw new TypeError('A valid transaction hash is required');
+  }
+
+  const receipt = await getProvider().getTransactionReceipt(txHash);
+  return receipt
+    ? { txHash: receipt.hash, blockNumber: receipt.blockNumber }
+    : null;
+}
+
 async function addCooperativeOnChain(address) {
   if (!ethers.isAddress(address)) throw new TypeError('A valid cooperative address is required');
   const contract = getWriteContract();
@@ -230,6 +241,7 @@ module.exports = {
   getProvider,
   recordBatchOnChain,
   getBatchFromChain,
+  getTransactionMetadata,
   addCooperativeOnChain,
   isCooperative,
   moistureToChain,

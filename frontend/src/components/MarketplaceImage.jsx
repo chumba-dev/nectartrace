@@ -11,7 +11,7 @@ export default function MarketplaceImage({
   if (!src || failedSource === src) {
     return (
       <div
-        className={`flex items-center justify-center overflow-hidden bg-beeswax/10 ${className}`}
+        className={`flex items-center justify-center overflow-hidden rounded-lg bg-white ${className}`}
         role="img"
         aria-label={`${alt} unavailable; showing a honey jar illustration`}
       >
