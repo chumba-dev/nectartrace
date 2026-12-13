@@ -1,6 +1,7 @@
 const prisma = require('../config/db');
 
 const MAX_DESCRIPTION_LENGTH = 2000;
+const MAX_TITLE_LENGTH = 120;
 const MAX_HTTPS_IMAGE_URL_LENGTH = 2048;
 const MAX_DATA_IMAGE_BYTES = 2 * 1024 * 1024;
 const MAX_DATA_IMAGE_URL_LENGTH = Math.ceil(MAX_DATA_IMAGE_BYTES / 3) * 4 + 32;
@@ -43,6 +44,18 @@ function validateDescription(value) {
     return { error: `description must not exceed ${MAX_DESCRIPTION_LENGTH} characters` };
   }
   return { value };
+}
+
+function validateTitle(value) {
+  if (value === undefined || value === null) return { value: null };
+  if (typeof value !== 'string' || !value.trim()) {
+    return { error: 'title must be a non-empty string' };
+  }
+  const title = value.trim();
+  if (title.length > MAX_TITLE_LENGTH) {
+    return { error: `title must not exceed ${MAX_TITLE_LENGTH} characters` };
+  }
+  return { value: title };
 }
 
 function validateImageUrl(value) {
@@ -130,8 +143,8 @@ async function getAllocatedBatchQuantity(client, batchId, excludedListingId) {
 
 async function listListings(req, res, next) {
   try {
-    const { cooperativeId, minPrice, maxPrice } = req.query;
-    const where = { isAvailable: true };
+    const { cooperativeId, minPrice, maxPrice, includeSoldOut } = req.query;
+    const where = includeSoldOut === 'true' ? {} : { isAvailable: true };
 
     if (cooperativeId !== undefined) {
       const parsedCooperativeId = parsePositiveInteger(cooperativeId);
@@ -173,6 +186,9 @@ async function listListings(req, res, next) {
             id: true,
             name: true,
             village: true,
+            ward: true,
+            county: true,
+            isVerified: true,
             ratingCount: true,
             ratingSum: true,
           },
@@ -206,7 +222,7 @@ async function getListing(req, res, next) {
 
 async function createListing(req, res, next) {
   try {
-    const { batchId, quantityKg, pricePerKg, description, imageUrl } = req.body;
+    const { batchId, quantityKg, pricePerKg, title, description, imageUrl } = req.body;
     const parsedBatchId = parsePositiveInteger(batchId);
     const parsedQuantityKg = parsePositiveNumber(quantityKg);
     const parsedPricePerKg = parsePositiveNumber(pricePerKg);
@@ -224,6 +240,10 @@ async function createListing(req, res, next) {
     const validatedDescription = validateDescription(description);
     if (validatedDescription.error) {
       return res.status(400).json({ success: false, message: validatedDescription.error });
+    }
+    const validatedTitle = validateTitle(title);
+    if (validatedTitle.error) {
+      return res.status(400).json({ success: false, message: validatedTitle.error });
     }
     const validatedImage = validateImageUrl(imageUrl);
     if (validatedImage.error) {
@@ -252,15 +272,18 @@ async function createListing(req, res, next) {
         };
       }
 
-      const listing = await tx.listing.create({
-        data: {
+      const listingData = {
           batchId: batch.id,
           cooperativeId: batch.cooperativeId,
           quantityKg: parsedQuantityKg,
           pricePerKg: parsedPricePerKg,
           description: validatedDescription.value,
           imageUrl: validatedImage.value,
-        },
+        };
+      if (validatedTitle.value !== null) listingData.title = validatedTitle.value;
+
+      const listing = await tx.listing.create({
+        data: listingData,
         include: { batch: true, cooperative: true },
       });
 
@@ -283,6 +306,13 @@ async function updateListing(req, res, next) {
     }
 
     const data = {};
+    if (hasOwn(req.body, 'title')) {
+      const title = validateTitle(req.body.title);
+      if (title.error) {
+        return res.status(400).json({ success: false, message: title.error });
+      }
+      data.title = title.value;
+    }
     if (hasOwn(req.body, 'quantityKg')) {
       const quantityKg = parsePositiveNumber(req.body.quantityKg);
       if (!quantityKg) {
@@ -321,7 +351,7 @@ async function updateListing(req, res, next) {
     if (Object.keys(data).length === 0) {
       return res.status(400).json({
         success: false,
-        message: 'Provide at least one of quantityKg, pricePerKg, description, imageUrl, or isAvailable',
+        message: 'Provide at least one listing field to update',
       });
     }
 

@@ -22,6 +22,7 @@ const validListing = {
   batchId: 3,
   quantityKg: 10,
   pricePerKg: 750,
+  title: 'Wild Forest Honey',
   imageUrl: 'https://images.example.com/honey.jpg',
 };
 
@@ -78,6 +79,16 @@ test('listing browse and detail responses include a computed average without a t
   expect(detailResponse.json.mock.calls[0][0].data.ratingAverage).toBe(4.5);
 });
 
+test('marketplace browse includes unavailable listings only when requested', async () => {
+  mockPrisma.listing.findMany.mockResolvedValue([]);
+
+  await listListings({ query: { includeSoldOut: 'true' } }, createResponse(), jest.fn());
+
+  expect(mockPrisma.listing.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({ where: {} })
+  );
+});
+
 test('batch capacity excludes cancelled orders when creating a listing', async () => {
   const listing = { id: 8, ...validListing, cooperativeId: 4 };
   const tx = {
@@ -117,6 +128,11 @@ test('batch capacity excludes cancelled orders when creating a listing', async (
     _sum: { quantityKg: true },
   });
   expect(tx.listing.create).toHaveBeenCalled();
+  expect(tx.listing.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ title: 'Wild Forest Honey' }),
+    })
+  );
   expect(res.status).toHaveBeenCalledWith(201);
   expect(next).not.toHaveBeenCalled();
 });

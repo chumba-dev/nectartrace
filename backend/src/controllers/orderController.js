@@ -4,6 +4,7 @@ const smsService = require('../services/smsService');
 const logger = require('../utils/logger');
 
 const ORDER_STATUSES = ['PENDING', 'CONFIRMED', 'DELIVERED', 'COMPLETED', 'CANCELLED'];
+const FULFILMENT_TYPES = ['PICKUP', 'DELIVERY'];
 const ORDER_STATUS_TRANSITIONS = {
   PENDING: ['CONFIRMED', 'CANCELLED'],
   CONFIRMED: ['DELIVERED', 'CANCELLED'],
@@ -69,6 +70,8 @@ function getOrderScope(req) {
 async function createOrder(req, res, next) {
   try {
     const { listingId, quantityKg, notes } = req.body;
+    const fulfilment =
+      req.body.fulfilment === undefined ? 'PICKUP' : req.body.fulfilment;
     const parsedListingId = parsePositiveInteger(listingId);
     const parsedQuantityKg = parsePositiveNumber(quantityKg);
 
@@ -77,6 +80,12 @@ async function createOrder(req, res, next) {
     }
     if (!parsedQuantityKg) {
       return res.status(400).json({ success: false, message: 'quantityKg must be a positive finite number' });
+    }
+    if (!FULFILMENT_TYPES.includes(fulfilment)) {
+      return res.status(400).json({
+        success: false,
+        message: 'fulfilment must be PICKUP or DELIVERY',
+      });
     }
     if (req.user.role !== 'BUYER') {
       return res.status(403).json({ success: false, message: 'Only buyers can create orders' });
@@ -121,6 +130,7 @@ async function createOrder(req, res, next) {
           buyerId: req.user.id,
           quantityKg: parsedQuantityKg,
           totalPrice,
+          fulfilment,
           notes,
         },
         include: { listing: true },

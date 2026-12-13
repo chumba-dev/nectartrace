@@ -10,6 +10,7 @@ const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const IMAGE_DATA_URL_PATTERN = /^data:image\/(?:jpeg|png|webp);base64,/;
 const EMPTY_FORM = {
   batchId: '',
+  title: '',
   quantityKg: '',
   pricePerKg: '',
   description: '',
@@ -182,6 +183,11 @@ export default function ListingCreateModal({ isOpen, onClose, cooperativeId }) {
       return;
     }
 
+    if (!form.title.trim()) {
+      setError('Enter a listing title');
+      return;
+    }
+
     const quantityKg = Number(form.quantityKg);
     if (
       !form.quantityKg.trim() ||
@@ -209,6 +215,7 @@ export default function ListingCreateModal({ isOpen, onClose, cooperativeId }) {
 
     const payload = {
       batchId: batch.id,
+      title: form.title.trim(),
       quantityKg,
       pricePerKg,
       imageUrl: imageDataUrl,
@@ -331,6 +338,23 @@ export default function ListingCreateModal({ isOpen, onClose, cooperativeId }) {
               required
             />
           </div>
+        </div>
+
+        <div>
+          <label htmlFor="listing-title" className={labelClass}>
+            Listing title *
+          </label>
+          <input
+            id="listing-title"
+            name="title"
+            type="text"
+            value={form.title}
+            onChange={handleChange}
+            maxLength={120}
+            placeholder="Wildflower Honey"
+            className={inputClass}
+            required
+          />
         </div>
 
         <div>

@@ -10,6 +10,7 @@ import Badge from '../components/ui/Badge';
 import MonoText from '../components/ui/MonoText';
 import Skeleton from '../components/ui/Skeleton';
 import MarketplaceImage from '../components/MarketplaceImage';
+import RatingStars from '../components/RatingStars';
 import MarketplaceReviews from '../components/MarketplaceReviews';
 import {
   clearPendingOrder,
@@ -100,7 +101,7 @@ function OrderTracker({
 
   return (
     <Card
-      className={`p-5 ${
+      className={`nt-mp-trk p-5 ${
         cancelled ? 'border-red-500/30 bg-red-500/[0.04]' : ''
       }`}
     >
@@ -110,6 +111,7 @@ function OrderTracker({
             Order #{order.id}
           </p>
           <p className="mt-1 text-sm text-ivory">
+            {order.fulfilment === 'DELIVERY' ? 'Delivery' : 'Pickup'} ·{' '}
             {formatNumber(order.quantityKg)} kg · KES{' '}
             {formatNumber(order.totalPrice)}
           </p>
@@ -138,7 +140,7 @@ function OrderTracker({
       ) : (
         <ol
           aria-label={`Order progress: ${order.status.toLowerCase()}`}
-          className="grid grid-cols-4 gap-2"
+          className="nt-mp-steps"
         >
           {ORDER_STEPS.map((step, index) => {
             const complete = index < activeStep || order.status === 'COMPLETED';
@@ -149,22 +151,8 @@ function OrderTracker({
               <li
                 key={step}
                 aria-current={current ? 'step' : undefined}
-                className={`text-center text-xs ${
-                  complete || current ? 'text-ivory' : 'text-dust'
-                }`}
+                className={`nt-mp-step${complete ? ' done' : current ? ' current' : ''}`}
               >
-                <span
-                  className={`mx-auto mb-2 flex h-7 w-7 items-center justify-center rounded-full border text-xs ${
-                    complete
-                      ? 'border-sage bg-sage text-obsidian'
-                      : current
-                        ? 'border-beeswax bg-beeswax/10 text-beeswax'
-                        : 'border-dust/30 bg-obsidian text-dust'
-                  }`}
-                  aria-hidden="true"
-                >
-                  {complete ? '✓' : index + 1}
-                </span>
                 {step}
               </li>
             );
@@ -308,14 +296,19 @@ export default function ListingDetail() {
   const canOrder = user?.role === 'BUYER';
   const [initialPendingOrder] = useState(() => getPendingOrder(id));
   const [quantity, setQuantity] = useState(() =>
-    initialPendingOrder ? String(initialPendingOrder.quantityKg) : ''
+    initialPendingOrder ? String(initialPendingOrder.quantityKg) : '5'
+  );
+  const [fulfilment, setFulfilment] = useState(
+    initialPendingOrder?.fulfilment || 'PICKUP'
   );
   const [notes, setNotes] = useState(initialPendingOrder?.notes || '');
   const [orderError, setOrderError] = useState('');
   const [restoredOrder, setRestoredOrder] = useState(
     Boolean(initialPendingOrder)
   );
-  const [activeInfoTab, setActiveInfoTab] = useState('traceability');
+  const [activeInfoTab, setActiveInfoTab] = useState(
+    MARKETPLACE_REVIEWS_ENABLED ? 'reviews' : 'traceability'
+  );
 
   useEffect(() => {
     document.title = 'Listing — NectarTrace';
@@ -367,7 +360,8 @@ export default function ListingDetail() {
       queryClient.invalidateQueries({ queryKey: ['listing', id] });
       clearPendingOrder(id);
       setRestoredOrder(false);
-      setQuantity('');
+      setQuantity('5');
+      setFulfilment('PICKUP');
       setNotes('');
       setOrderError('');
       toast.success('Order placed');
@@ -411,7 +405,7 @@ export default function ListingDetail() {
     const availableQuantity = Number(listing.quantityKg);
     if (
       !Number.isFinite(requestedQuantity) ||
-      requestedQuantity <= 0 ||
+      requestedQuantity < 1 ||
       requestedQuantity > availableQuantity
     ) {
       setOrderError(
@@ -426,6 +420,7 @@ export default function ListingDetail() {
       const saved = savePendingOrder({
         listingId: id,
         quantityKg: requestedQuantity,
+        fulfilment,
         notes,
       });
       if (!saved) {
@@ -453,13 +448,14 @@ export default function ListingDetail() {
     orderMutation.mutate({
       listingId: listing.id,
       quantityKg: requestedQuantity,
+      fulfilment,
       notes,
     });
   };
 
   if (isLoading) {
     return (
-      <div className="container-content py-16">
+      <div className="nt-mp-wrap nt-mp-detail">
         <Card className="max-w-3xl space-y-4 p-8">
           <Skeleton variant="title" className="w-1/3" />
           <Skeleton className="w-full" />
@@ -472,7 +468,7 @@ export default function ListingDetail() {
 
   if (error || !listing) {
     return (
-      <div className="container-content py-16">
+      <div className="nt-mp-wrap nt-mp-detail">
         <Card className="max-w-2xl p-6">
           <h1 className="mb-2 font-display text-2xl text-ivory">
             Could not load this listing
@@ -509,70 +505,114 @@ export default function ListingDetail() {
   const inputClass =
     'w-full rounded-md border border-dust/20 bg-obsidian px-4 py-3 text-ivory placeholder:text-dust/50 transition-colors focus:border-beeswax focus:outline-none';
   const location =
+    listing.cooperative?.ward ||
     listing.batch?.village ||
     listing.cooperative?.village ||
     listing.cooperative?.county ||
     'Baringo County';
+  const listingTitle =
+    listing.title?.trim() ||
+    listing.description
+      ?.trim()
+      .split(/[.!?\n]/, 1)[0]
+      .slice(0, 80) ||
+    `${listing.cooperative?.name || 'Baringo'} Honey`;
+  const description = listing.title ? listing.description : null;
+  const ratingCount = Number(listing.ratingCount) || 0;
+  const ratingAverage =
+    ratingCount >= 3 ? Number(listing.ratingSum) / ratingCount : null;
 
   return (
-    <div className="container-content py-12 md:py-16">
-      <Link
-        to="/marketplace"
-        className="mb-6 inline-flex items-center gap-2 text-sm text-dust transition-colors hover:text-beeswax"
-      >
+    <div className="nt-mp-wrap nt-mp-detail">
+      <Link to="/marketplace" className="nt-mp-back">
         <span aria-hidden="true">←</span> All honey
       </Link>
 
-      <div className="grid items-start gap-8 lg:grid-cols-2">
-        <div className="space-y-6">
-          <MarketplaceImage
-            src={listing.imageUrl}
-            alt={`${listing.cooperative?.name || 'Baringo cooperative'} honey`}
-            loading="eager"
-            className="aspect-[4/3] w-full rounded-xl border border-dust/10 bg-beeswax/10 p-5 object-contain sm:p-8"
-          />
+      <div className="nt-mp-dgrid">
+        <div>
+          <div className="nt-mp-dart">
+            <MarketplaceImage
+              src={listing.imageUrl}
+              alt={`${listing.cooperative?.name || 'Baringo cooperative'} honey`}
+              loading="eager"
+              className="nt-mp-detail-image"
+            />
+          </div>
         </div>
 
-        <div className="space-y-6">
+        <div className="nt-mp-details">
           <section>
-            <p className="mb-2 text-sm uppercase tracking-wide text-dust">
-              {location}
-            </p>
-            <div className="mb-3 flex flex-wrap items-center gap-3">
+            <p className="nt-mp-location">{location}</p>
+            <h1>{listingTitle}</h1>
+            <div className="nt-mp-coop">
+              {listing.cooperative?.name || 'Cooperative details unavailable'}
               {listing.cooperative?.isVerified && (
-                <Badge variant="verified">Verified cooperative</Badge>
-              )}
-              {listing.batch?.batchId && (
-                <MonoText className="text-xs">{listing.batch.batchId}</MonoText>
+                <span className="nt-mp-verified">✓ Verified cooperative</span>
               )}
             </div>
-            <h1 className="mb-3 text-display-md font-display text-ivory text-balance">
-              {listing.cooperative?.name || 'Baringo honey'}
-            </h1>
-            {listing.description && (
-              <p className="whitespace-pre-line text-dust text-pretty">
-                {listing.description}
-              </p>
-            )}
-            <p className="mt-5 font-display text-3xl text-beeswax">
+            {description && <p className="nt-mp-description">{description}</p>}
+            <div className="nt-mp-rating">
+              {ratingAverage === null ? (
+                <>
+                  <span className="nt-mp-new">New</span>
+                  <span>No public rating yet</span>
+                </>
+              ) : (
+                <>
+                  <RatingStars rating={ratingAverage} />
+                  <b>{ratingAverage.toFixed(1)}</b>
+                  <span>
+                    ({ratingCount} {ratingCount === 1 ? 'review' : 'reviews'})
+                  </span>
+                </>
+              )}
+            </div>
+            <p className="nt-mp-price">
               KES {formatNumber(listing.pricePerKg)}
-              <span className="ml-2 font-body text-sm text-dust">per kg</span>
+              <small> per kg</small>
             </p>
+            <dl className="nt-mp-facts">
+              <Fact label="Location" value={location} />
+              <Fact
+                label="Harvested"
+                value={formatDate(listing.batch?.harvestDate, {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                })}
+              />
+              <Fact
+                label="Moisture"
+                value={
+                  moisture === null || moisture === undefined
+                    ? 'Not recorded'
+                    : `${formatNumber(moisture)}%`
+                }
+              />
+              <Fact
+                label="Available"
+                value={
+                  hasStock
+                    ? `${formatNumber(availableQuantity)} kg`
+                    : 'No stock'
+                }
+              />
+            </dl>
           </section>
 
           {isAuthenticated && !canOrder ? (
-            <Card className="p-5 text-sm text-dust">
+            <Card className="nt-mp-buy">
               Marketplace orders can only be placed from a buyer account.
             </Card>
           ) : !hasStock ? (
-            <Card className="border-dust/20 p-5">
+            <Card className="nt-mp-buy">
               <h2 className="mb-1 font-display text-xl text-ivory">Sold out</h2>
               <p className="text-sm text-dust">
                 The cooperative has no stock left from this batch.
               </p>
             </Card>
           ) : (
-            <Card className="p-5">
+            <Card className="nt-mp-buy">
               <h2 className="mb-4 font-display text-xl text-ivory">
                 Place an order
               </h2>
@@ -604,9 +644,8 @@ export default function ListingDetail() {
                     type="number"
                     value={quantity}
                     onChange={(event) => setQuantity(event.target.value)}
-                    placeholder="5"
-                    step="0.5"
-                    min="0.5"
+                    step="1"
+                    min="1"
                     max={availableQuantity}
                     className={inputClass}
                     required
@@ -616,31 +655,35 @@ export default function ListingDetail() {
                   </p>
                 </div>
 
-                <div>
-                  <label
-                    className="mb-2 block text-sm text-dust"
-                    htmlFor="listing-notes"
-                  >
-                    Notes (optional)
-                  </label>
-                  <textarea
-                    id="listing-notes"
-                    value={notes}
-                    onChange={(event) => setNotes(event.target.value)}
-                    placeholder="Delivery instructions..."
-                    rows="3"
-                    className={inputClass}
-                  />
-                </div>
-
-                {quantity && (
-                  <div className="flex items-baseline justify-between border-t border-dust/10 pt-4">
-                    <span className="text-sm text-dust">Total</span>
-                    <span className="font-display text-2xl text-ivory">
-                      KES {formatNumber(totalPrice)}
-                    </span>
+                <fieldset>
+                  <legend className="mb-2 block text-sm text-dust">
+                    Collection
+                  </legend>
+                  <div className="nt-mp-fulfilment">
+                    {[
+                      ['PICKUP', 'Pickup'],
+                      ['DELIVERY', 'Delivery'],
+                    ].map(([value, label]) => (
+                      <label key={value}>
+                        <input
+                          type="radio"
+                          name="fulfilment"
+                          value={value}
+                          checked={fulfilment === value}
+                          onChange={() => setFulfilment(value)}
+                        />
+                        {label}
+                      </label>
+                    ))}
                   </div>
-                )}
+                </fieldset>
+
+                <div className="flex items-baseline justify-between border-t border-dust/10 pt-4">
+                  <span className="text-sm text-dust">Total</span>
+                  <span className="font-display text-2xl text-ivory">
+                    KES {formatNumber(totalPrice)}
+                  </span>
+                </div>
 
                 <Button
                   type="submit"
@@ -655,22 +698,93 @@ export default function ListingDetail() {
                     You’ll be asked to sign in as a buyer.
                   </p>
                 )}
+                <p className="text-center text-xs text-dust">
+                  The cooperative will coordinate payment and fulfilment after
+                  confirming your order.
+                </p>
               </form>
             </Card>
           )}
         </div>
       </div>
 
-      <section className="mt-10">
+      {canOrder &&
+        (isOrdersLoading || ordersError || listingOrders.length > 0) && (
+          <section className="nt-mp-order-section">
+            <div className="nt-mp-order-heading">
+              <h2>
+                {listingOrders.length === 1 ? 'Your order' : 'Your orders'}
+              </h2>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => refetchOrders()}
+                disabled={isOrdersFetching}
+              >
+                {isOrdersFetching ? 'Refreshing…' : 'Refresh status'}
+              </Button>
+            </div>
+
+            {isOrdersLoading && (
+              <Card className="p-5 text-sm text-dust">
+                Loading your order status…
+              </Card>
+            )}
+
+            {ordersError && (
+              <Card className="border-red-500/30 bg-red-500/5 p-5">
+                <p className="mb-4 text-sm text-red-300">
+                  Could not load your order status. {ordersError.message}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => refetchOrders()}
+                  disabled={isOrdersFetching}
+                >
+                  {isOrdersFetching ? 'Retrying…' : 'Retry'}
+                </Button>
+              </Card>
+            )}
+
+            {!ordersError && listingOrders.length > 0 && (
+              <div className="grid gap-4 md:grid-cols-2">
+                {listingOrders.map((order) => (
+                  <OrderTracker
+                    key={order.id}
+                    order={order}
+                    onConfirmReceipt={(orderId) =>
+                      receiptMutation.mutate(orderId)
+                    }
+                    isConfirming={
+                      receiptMutation.isPending &&
+                      receiptMutation.variables === order.id
+                    }
+                    onReportIssue={(orderId, data) =>
+                      issueMutation.mutateAsync({ orderId, data })
+                    }
+                    isReportingIssue={
+                      issueMutation.isPending &&
+                      issueMutation.variables?.orderId === order.id
+                    }
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+      <section>
         <div
-          className="mb-5 flex gap-2 overflow-x-auto border-b border-dust/15"
+          className="nt-mp-tabs"
           role="tablist"
           aria-label="Listing information"
         >
           {[
+            ...(MARKETPLACE_REVIEWS_ENABLED ? [['reviews', 'Reviews']] : []),
             ['traceability', 'Traceability'],
             ['cooperative', 'Cooperative'],
-            ...(MARKETPLACE_REVIEWS_ENABLED ? [['reviews', 'Reviews']] : []),
           ].map(([tab, label]) => (
             <button
               key={tab}
@@ -680,13 +794,9 @@ export default function ListingDetail() {
               aria-selected={activeInfoTab === tab}
               aria-controls="listing-tab-panel"
               onClick={() => setActiveInfoTab(tab)}
-              className={`-mb-px shrink-0 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
-                activeInfoTab === tab
-                  ? 'border-beeswax text-ivory'
-                  : 'border-transparent text-dust hover:text-ivory'
-              }`}
+              className={`nt-mp-tab${activeInfoTab === tab ? ' active' : ''}`}
             >
-              {label}
+              {tab === 'reviews' ? `Reviews (${ratingCount})` : label}
             </button>
           ))}
         </div>
@@ -697,7 +807,7 @@ export default function ListingDetail() {
           aria-labelledby={`listing-tab-${activeInfoTab}`}
         >
           {activeInfoTab === 'traceability' ? (
-            <Card className="p-6">
+            <Card className="nt-mp-panel p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-display text-xl text-ivory">
                   Batch record
@@ -750,7 +860,7 @@ export default function ListingDetail() {
               </div>
             </Card>
           ) : activeInfoTab === 'cooperative' ? (
-            <Card className="p-6">
+            <Card className="nt-mp-panel p-6">
               <div className="mb-4 flex flex-wrap items-center gap-3">
                 <h2 className="font-display text-xl text-ivory">
                   {listing.cooperative?.name ||
@@ -814,83 +924,6 @@ export default function ListingDetail() {
           )}
         </div>
       </section>
-
-      {canOrder && (
-        <section className="mt-10">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <p className="mb-1 font-mono text-xs uppercase tracking-wider text-beeswax">
-                Order tracking
-              </p>
-              <h2 className="font-display text-2xl text-ivory">
-                Your orders for this listing
-              </h2>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => refetchOrders()}
-              disabled={isOrdersFetching}
-            >
-              {isOrdersFetching ? 'Refreshing…' : 'Refresh status'}
-            </Button>
-          </div>
-
-          {isOrdersLoading && (
-            <Card className="p-5 text-sm text-dust">
-              Loading your order status…
-            </Card>
-          )}
-
-          {ordersError && (
-            <Card className="border-red-500/30 bg-red-500/5 p-5">
-              <p className="mb-4 text-sm text-red-300">
-                Could not load your order status. {ordersError.message}
-              </p>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => refetchOrders()}
-                disabled={isOrdersFetching}
-              >
-                {isOrdersFetching ? 'Retrying…' : 'Retry'}
-              </Button>
-            </Card>
-          )}
-
-          {!isOrdersLoading && !ordersError && listingOrders.length === 0 && (
-            <Card className="p-5 text-sm text-dust">
-              You haven’t placed an order for this listing yet.
-            </Card>
-          )}
-
-          {!ordersError && listingOrders.length > 0 && (
-            <div className="grid gap-4 md:grid-cols-2">
-              {listingOrders.map((order) => (
-                <OrderTracker
-                  key={order.id}
-                  order={order}
-                  onConfirmReceipt={(orderId) =>
-                    receiptMutation.mutate(orderId)
-                  }
-                  isConfirming={
-                    receiptMutation.isPending &&
-                    receiptMutation.variables === order.id
-                  }
-                  onReportIssue={(orderId, data) =>
-                    issueMutation.mutateAsync({ orderId, data })
-                  }
-                  isReportingIssue={
-                    issueMutation.isPending &&
-                    issueMutation.variables?.orderId === order.id
-                  }
-                />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
     </div>
   );
 }

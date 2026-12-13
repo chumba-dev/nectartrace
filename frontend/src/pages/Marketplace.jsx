@@ -3,8 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { listingsApi } from '../lib/api';
 import Card from '../components/ui/Card';
-import Badge from '../components/ui/Badge';
-import MonoText from '../components/ui/MonoText';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import Button from '../components/ui/Button';
@@ -14,7 +12,12 @@ import RatingStars from '../components/RatingStars';
 const MARKETPLACE_REVIEWS_ENABLED = true;
 
 function getLocation(listing) {
-  return listing.batch?.village || listing.cooperative?.village || '';
+  return (
+    listing.cooperative?.ward ||
+    listing.batch?.village ||
+    listing.cooperative?.village ||
+    ''
+  );
 }
 
 function getHarvestTimestamp(listing) {
@@ -22,19 +25,17 @@ function getHarvestTimestamp(listing) {
   return Number.isNaN(timestamp) ? null : timestamp;
 }
 
-function formatHarvestDate(
-  value,
-  options = { month: 'short', year: 'numeric' }
-) {
-  if (!value) return 'Not recorded';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Not recorded';
-  return date.toLocaleDateString('en-KE', options);
-}
-
 function formatNumber(value) {
   const number = Number(value);
   return Number.isFinite(number) ? number.toLocaleString('en-KE') : '—';
+}
+
+function getListingTitle(listing) {
+  const title = listing.title?.trim();
+  if (title) return title;
+  const description = listing.description?.trim();
+  if (description) return description.split(/[.!?\n]/, 1)[0].slice(0, 80);
+  return `${listing.cooperative?.name || 'Baringo'} Honey`;
 }
 
 export default function Marketplace() {
@@ -55,7 +56,8 @@ export default function Marketplace() {
     refetch,
   } = useQuery({
     queryKey: ['listings'],
-    queryFn: () => listingsApi.list().then((res) => res.data.data),
+    queryFn: () =>
+      listingsApi.list({ includeSoldOut: true }).then((res) => res.data.data),
   });
 
   const locations = useMemo(
@@ -89,8 +91,12 @@ export default function Marketplace() {
       if (sort === 'price-asc') {
         return Number(a.pricePerKg) - Number(b.pricePerKg);
       }
-      if (sort === 'price-desc') {
-        return Number(b.pricePerKg) - Number(a.pricePerKg);
+      if (sort === 'rated') {
+        const aCount = Number(a.ratingCount) || 0;
+        const bCount = Number(b.ratingCount) || 0;
+        const aRating = aCount >= 3 ? Number(a.ratingSum) / aCount : -1;
+        const bRating = bCount >= 3 ? Number(b.ratingSum) / bCount : -1;
+        if (aRating !== bRating) return bRating - aRating;
       }
 
       const aHarvest = getHarvestTimestamp(a);
@@ -109,23 +115,18 @@ export default function Marketplace() {
   };
 
   return (
-    <div className="container-content py-14 md:py-20">
-      <section className="mb-8 max-w-3xl md:mb-10">
-        <p className="mb-3 font-mono text-sm uppercase tracking-widest text-beeswax">
-          Marketplace
-        </p>
-        <h1 className="mb-4 text-display-md font-display text-ivory text-balance md:text-display-lg">
-          Honey from Baringo, traced to the batch
-        </h1>
-        <p className="max-w-2xl text-lg text-dust text-pretty">
-          Browse live listings from local cooperatives. Each listing links to
-          its batch details and available on-chain record.
+    <div className="nt-mp-wrap nt-mp-browser">
+      <section className="nt-mp-hero">
+        <h1>Honey from Baringo, traced to the batch</h1>
+        <p>
+          Every listing comes from a cooperative with a batch record. Ratings
+          come only from buyers who completed an order.
         </p>
       </section>
 
       <section
         aria-label="Filter marketplace listings"
-        className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-dust/10 bg-stone/60 p-4"
+        className="nt-mp-filters"
       >
         <label className="sr-only" htmlFor="marketplace-location">
           Location
@@ -134,7 +135,7 @@ export default function Marketplace() {
           id="marketplace-location"
           value={location}
           onChange={(event) => setLocation(event.target.value)}
-          className="min-w-40 rounded-md border border-dust/20 bg-obsidian px-3 py-2 text-sm text-ivory"
+          className="nt-mp-select"
         >
           <option value="">All locations</option>
           {locations.map((item) => (
@@ -151,7 +152,7 @@ export default function Marketplace() {
           id="marketplace-moisture"
           value={moistureLimit}
           onChange={(event) => setMoistureLimit(event.target.value)}
-          className="min-w-40 rounded-md border border-dust/20 bg-obsidian px-3 py-2 text-sm text-ivory"
+          className="nt-mp-select"
         >
           <option value="">Any moisture</option>
           <option value="18">Up to 18%</option>
@@ -166,14 +167,14 @@ export default function Marketplace() {
           id="marketplace-sort"
           value={sort}
           onChange={(event) => setSort(event.target.value)}
-          className="min-w-40 rounded-md border border-dust/20 bg-obsidian px-3 py-2 text-sm text-ivory"
+          className="nt-mp-select"
         >
           <option value="newest">Newest harvest</option>
           <option value="price-asc">Lowest price</option>
-          <option value="price-desc">Highest price</option>
+          <option value="rated">Highest rated</option>
         </select>
 
-        <label className="flex items-center gap-2 text-sm text-dust">
+        <label className="nt-mp-check">
           <input
             type="checkbox"
             checked={inStockOnly}
@@ -184,7 +185,7 @@ export default function Marketplace() {
         </label>
 
         {listings && (
-          <p className="ml-auto text-sm text-dust" aria-live="polite">
+          <p className="nt-mp-count" aria-live="polite">
             {visibleListings.length}{' '}
             {visibleListings.length === 1 ? 'listing' : 'listings'}
           </p>
@@ -192,7 +193,7 @@ export default function Marketplace() {
       </section>
 
       {isLoading && (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="nt-mp-grid nt-mp-skeletons">
           {[1, 2, 3].map((item) => (
             <Card key={item}>
               <Skeleton className="aspect-[4/3] w-full rounded-none" />
@@ -243,11 +244,9 @@ export default function Marketplace() {
       )}
 
       {visibleListings.length > 0 && (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="nt-mp-grid">
           {visibleListings.map((listing) => {
-            const title =
-              listing.cooperative?.name ||
-              `Honey batch ${listing.batch?.batchId || ''}`.trim();
+            const title = getListingTitle(listing);
             const listingLocation = getLocation(listing);
             const quantity = Number(listing.quantityKg);
             const available =
@@ -263,92 +262,63 @@ export default function Marketplace() {
               <Link
                 key={listing.id}
                 to={`/listings/${listing.id}`}
-                className="block h-full rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-beeswax focus-visible:outline-offset-4"
+                className="nt-mp-card"
               >
-                <Card
-                  hover
-                  className="flex h-full flex-col border-dust/15 bg-stone"
-                >
-                  <div className="relative">
-                    <MarketplaceImage
-                      src={listing.imageUrl}
-                      alt={`${title} honey`}
-                      className="aspect-[4/3] w-full bg-beeswax/10 p-4 object-contain sm:p-6"
-                    />
-                    {!available && (
-                      <Badge
-                        variant="sold"
-                        className="absolute left-3 top-3 bg-obsidian/90"
-                      >
-                        Sold out
-                      </Badge>
+                <div className="nt-mp-art">
+                  <MarketplaceImage
+                    src={listing.imageUrl}
+                    alt={`${title} honey`}
+                    className="nt-mp-art-image"
+                  />
+                  {!available && <span className="nt-mp-tag">Sold out</span>}
+                </div>
+
+                <div className="nt-mp-card-body">
+                  <p className="nt-mp-location">
+                    {listingLocation
+                      ? `${listingLocation}, ${listing.cooperative?.county || 'Baringo'}`
+                      : listing.cooperative?.county || 'Baringo County'}
+                  </p>
+                  <h2>{title}</h2>
+                  <div className="nt-mp-coop">
+                    {listing.cooperative?.name ||
+                      'Cooperative details unavailable'}
+                    {listing.cooperative?.isVerified && (
+                      <span className="nt-mp-verified">✓ Verified</span>
                     )}
                   </div>
 
-                  <div className="flex flex-1 flex-col p-5">
-                    <p className="mb-1 text-xs uppercase tracking-wide text-dust">
-                      {listingLocation
-                        ? `${listingLocation}, Baringo`
-                        : listing.cooperative?.county || 'Baringo County'}
-                    </p>
-                    <h2 className="mb-2 font-display text-xl text-ivory">
-                      {title}
-                    </h2>
-                    {listing.description && (
-                      <p className="mb-3 line-clamp-2 text-sm text-dust">
-                        {listing.description}
+                  {MARKETPLACE_REVIEWS_ENABLED &&
+                    (averageRating === null ? (
+                      <p className="nt-mp-rating">
+                        <span className="nt-mp-new">New</span>
+                        <span className="ml-2">No public rating yet</span>
                       </p>
-                    )}
-                    <div className="mb-4 flex flex-wrap items-center gap-2">
-                      <MonoText className="text-xs">
-                        {listing.batch?.batchId || 'Batch ID unavailable'}
-                      </MonoText>
-                    </div>
-
-                    {MARKETPLACE_REVIEWS_ENABLED &&
-                      (averageRating === null ? (
-                        <p className="mb-3 text-sm text-dust">
-                          <span className="rounded-full bg-beeswax/15 px-2 py-0.5 text-xs font-semibold text-beeswax">
-                            New
-                          </span>
-                          <span className="ml-2">No public rating yet</span>
-                        </p>
-                      ) : (
-                        <div className="mb-3 flex items-center gap-2 text-sm text-dust">
-                          <RatingStars rating={averageRating} />
-                          <span>{averageRating.toFixed(1)}</span>
-                          <span>
-                            ({ratingCount}{' '}
-                            {ratingCount === 1 ? 'review' : 'reviews'})
-                          </span>
-                        </div>
-                      ))}
-
-                    <div className="mt-auto flex items-end justify-between gap-3 border-t border-dust/10 pt-4">
-                      <div>
-                        <p className="font-display text-xl text-beeswax">
-                          KES {formatNumber(listing.pricePerKg)}
-                        </p>
-                        <p className="font-mono text-xs text-dust">per kg</p>
+                    ) : (
+                      <div className="nt-mp-rating">
+                        <RatingStars rating={averageRating} />
+                        <span>{averageRating.toFixed(1)}</span>
+                        <span>
+                          ({ratingCount}{' '}
+                          {ratingCount === 1 ? 'review' : 'reviews'})
+                        </span>
                       </div>
-                      <div className="text-right">
-                        <p className="text-sm text-ivory">
-                          {available
-                            ? `${formatNumber(quantity)} kg`
-                            : 'No stock'}
-                        </p>
-                        <p className="text-xs text-dust">
-                          {moisture === null || moisture === undefined
-                            ? 'Moisture not recorded'
-                            : `${formatNumber(moisture)}% moisture`}
-                        </p>
-                      </div>
+                    ))}
+
+                  <div className="nt-mp-meta">
+                    <div>
+                      <b>
+                        KES {formatNumber(listing.pricePerKg)}
+                        <small> /kg</small>
+                      </b>
                     </div>
-                    <p className="mt-3 text-xs text-dust">
-                      Harvested {formatHarvestDate(listing.batch?.harvestDate)}
-                    </p>
+                    <span className="nt-mp-mono">
+                      {moisture === null || moisture === undefined
+                        ? 'Moisture not recorded'
+                        : `${formatNumber(moisture)}% moisture`}
+                    </span>
                   </div>
-                </Card>
+                </div>
               </Link>
             );
           })}

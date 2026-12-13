@@ -1,6 +1,7 @@
 import { Outlet, useLocation } from 'react-router-dom';
 import Navbar from './Navbar';
 import Footer from './Footer';
+import { MarketplaceFooter, MarketplaceHeader } from './MarketplaceChrome';
 
 export default function Layout() {
   const { pathname } = useLocation();
@@ -9,11 +10,25 @@ export default function Layout() {
     pathname === '/register' ||
     pathname.startsWith('/register/') ||
     pathname === '/verify-email';
+  const isMarketplaceRoute =
+    pathname === '/marketplace' || pathname.startsWith('/listings/');
 
   if (isAuthRoute) {
     return (
       <div className="min-h-svh bg-obsidian">
         <Outlet />
+      </div>
+    );
+  }
+
+  if (isMarketplaceRoute) {
+    return (
+      <div className="nt-marketplace-shell">
+        <MarketplaceHeader />
+        <main className="nt-mp-main">
+          <Outlet />
+        </main>
+        <MarketplaceFooter />
       </div>
     );
   }

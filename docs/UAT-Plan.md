@@ -18,20 +18,23 @@
 1. Register/login as cooperative staff
 2. Register a new batch
 3. View QR code
-4. View stats dashboard
+4. Create a marketplace listing with a title, price, and cover image
+5. View stats dashboard
 
 ### For Buyers (Web)
 1. Browse marketplace
-2. View a listing
-3. Place an order
-4. Cancel a pending order and verify the reserved quantity is restored
-5. Track another order as the cooperative confirms and delivers it
-6. Confirm receipt as the buyer and verify the order is Completed
-7. Verify a buyer cannot cancel after the cooperative confirms the order
-8. Submit a review, edit it within 7 days, and verify it appears publicly
-9. Report a suspicious review or a private problem with an order
-10. Scan QR code to verify
-11. Sort and paginate listing reviews; verify the count and average remain correct
+2. Filter by location and moisture, then verify stock filtering and newest, price, and rating sorts
+3. View a listing and verify its title, batch facts, and traceability details
+4. Place an order using Pickup, then verify the fulfilment choice appears in order tracking
+5. Place an order using Delivery and verify the choice persists after sign-in
+6. Cancel a pending order and verify the reserved quantity is restored
+7. Track another order as the cooperative confirms and delivers it
+8. Confirm receipt as the buyer and verify the order is Completed
+9. Verify a buyer cannot cancel after the cooperative confirms the order
+10. Submit a review, edit it within 7 days, and verify it appears publicly
+11. Report a suspicious review or a private problem with an order
+12. Scan QR code to verify
+13. Sort and paginate listing reviews; verify the count and average remain correct
 
 ### For Cooperative Staff (Order Lifecycle)
 1. Confirm a pending order and verify `confirmedAt` is returned

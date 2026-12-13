@@ -13,13 +13,19 @@ function removeStoredOrder() {
   }
 }
 
-export function savePendingOrder({ listingId, quantityKg, notes = '' }) {
+export function savePendingOrder({
+  listingId,
+  quantityKg,
+  fulfilment = 'PICKUP',
+  notes = '',
+}) {
   const normalizedListingId = String(listingId ?? '').trim();
   const normalizedQuantity = Number(quantityKg);
   if (
     !normalizedListingId ||
     !Number.isFinite(normalizedQuantity) ||
-    normalizedQuantity <= 0
+    normalizedQuantity <= 0 ||
+    !['PICKUP', 'DELIVERY'].includes(fulfilment)
   ) {
     return false;
   }
@@ -30,6 +36,7 @@ export function savePendingOrder({ listingId, quantityKg, notes = '' }) {
       JSON.stringify({
         listingId: normalizedListingId,
         quantityKg: normalizedQuantity,
+        fulfilment,
         notes: typeof notes === 'string' ? notes.slice(0, 1000) : '',
         createdAt: Date.now(),
       })
@@ -51,6 +58,8 @@ export function getPendingOrder(listingId) {
       typeof order.listingId === 'string' &&
       Number.isFinite(Number(order.quantityKg)) &&
       Number(order.quantityKg) > 0 &&
+      (order.fulfilment === undefined ||
+        ['PICKUP', 'DELIVERY'].includes(order.fulfilment)) &&
       Number.isFinite(Number(order.createdAt)) &&
       Date.now() - Number(order.createdAt) <= MAX_AGE_MS;
 
@@ -65,6 +74,7 @@ export function getPendingOrder(listingId) {
     return {
       listingId: order.listingId,
       quantityKg: Number(order.quantityKg),
+      fulfilment: order.fulfilment || 'PICKUP',
       notes: typeof order.notes === 'string' ? order.notes : '',
     };
   } catch {

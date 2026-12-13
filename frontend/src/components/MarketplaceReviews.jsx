@@ -384,7 +384,7 @@ export default function MarketplaceReviews({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="nt-mp-reviews space-y-6">
       {isBuyer && (
         <section aria-labelledby="write-review-heading" className="space-y-4">
           <div>

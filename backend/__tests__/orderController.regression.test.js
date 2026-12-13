@@ -58,6 +58,26 @@ test.each([0, -1, '0', '-2.5'])(
   }
 );
 
+test('order creation rejects unsupported fulfilment options before a transaction', async () => {
+  const res = createResponse();
+
+  await createOrder(
+    {
+      body: { listingId: 4, quantityKg: 2, fulfilment: 'COURIER' },
+      user: { id: 8, role: 'BUYER' },
+    },
+    res,
+    jest.fn()
+  );
+
+  expect(res.status).toHaveBeenCalledWith(400);
+  expect(res.json).toHaveBeenCalledWith({
+    success: false,
+    message: 'fulfilment must be PICKUP or DELIVERY',
+  });
+  expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+});
+
 test('order creation reserves inventory atomically before creating the order', async () => {
   const order = { id: 31, listingId: 4, buyerId: 8, quantityKg: 2, totalPrice: 1200 };
   const tx = {
@@ -84,7 +104,12 @@ test('order creation reserves inventory atomically before creating the order', a
   };
   mockPrisma.$transaction.mockImplementation(async (operation) => operation(tx));
   const req = {
-    body: { listingId: '4', quantityKg: '2', notes: 'Deliver Friday' },
+    body: {
+      listingId: '4',
+      quantityKg: '2',
+      fulfilment: 'DELIVERY',
+      notes: 'Deliver Friday',
+    },
     user: { id: 8, role: 'BUYER' },
   };
   const res = createResponse();
@@ -107,6 +132,7 @@ test('order creation reserves inventory atomically before creating the order', a
       buyerId: 8,
       quantityKg: 2,
       totalPrice: 1200,
+      fulfilment: 'DELIVERY',
       notes: 'Deliver Friday',
     },
     include: { listing: true },

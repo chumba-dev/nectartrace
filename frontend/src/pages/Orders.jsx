@@ -199,6 +199,10 @@ export default function Orders() {
                         year: 'numeric',
                       })}
                     </p>
+                    <p className="mt-1 text-sm text-dust">
+                      Fulfilment:{' '}
+                      {order.fulfilment === 'DELIVERY' ? 'Delivery' : 'Pickup'}
+                    </p>
                     {!isBuyer && order.buyer && (
                       <p className="mt-2 text-sm text-dust">
                         Buyer:{' '}

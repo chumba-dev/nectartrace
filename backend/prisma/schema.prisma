@@ -33,6 +33,11 @@ enum OrderStatus {
   CANCELLED
 }
 
+enum FulfilmentType {
+  PICKUP
+  DELIVERY
+}
+
 enum ReviewStatus {
   PUBLISHED
   FLAGGED
@@ -435,6 +440,7 @@ model Listing {
   id            Int      @id @default(autoincrement())
   batchId       Int
   cooperativeId Int
+  title         String?
   quantityKg    Float
   pricePerKg    Float
   description   String?
@@ -456,19 +462,20 @@ model Listing {
 }
 
 model Order {
-  id          Int         @id @default(autoincrement())
-  listingId   Int
-  buyerId     Int
-  quantityKg  Float
-  totalPrice  Float
-  status      OrderStatus @default(PENDING)
-  confirmedAt DateTime?
-  deliveredAt DateTime?
-  completedAt DateTime?
+  id           Int            @id @default(autoincrement())
+  listingId    Int
+  buyerId      Int
+  quantityKg   Float
+  totalPrice   Float
+  status       OrderStatus    @default(PENDING)
+  fulfilment   FulfilmentType @default(PICKUP)
+  confirmedAt  DateTime?
+  deliveredAt  DateTime?
+  completedAt  DateTime?
   cancelReason String?
-  notes       String?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  notes        String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
 
   listing Listing      @relation(fields: [listingId], references: [id])
   buyer   User         @relation("BuyerOrders", fields: [buyerId], references: [id])
