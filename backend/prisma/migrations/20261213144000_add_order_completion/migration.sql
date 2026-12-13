@@ -1,0 +1,4 @@
+ALTER TYPE "OrderStatus" ADD VALUE 'COMPLETED';
+
+ALTER TABLE "Order"
+  ADD COLUMN "completedAt" TIMESTAMP(3);

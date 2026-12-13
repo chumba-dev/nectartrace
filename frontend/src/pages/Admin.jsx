@@ -6,6 +6,7 @@ import {
   adminApplicationsApi,
   adminCooperativesApi,
   adminOrdersApi,
+  adminReviewsApi,
   adminStatsApi,
   adminUsersApi,
   cooperativesApi,
@@ -32,6 +33,7 @@ const SECTION_IDS = new Set([
   'members',
   'administrators',
   'orders',
+  'reviews',
 ]);
 
 const USER_SECTIONS = {
@@ -43,13 +45,20 @@ const USER_SECTIONS = {
 };
 
 const APPLICATION_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'];
-const ORDER_STATUSES = ['PENDING', 'CONFIRMED', 'DELIVERED', 'CANCELLED'];
+const ORDER_STATUSES = [
+  'PENDING',
+  'CONFIRMED',
+  'DELIVERED',
+  'COMPLETED',
+  'CANCELLED',
+];
 const statusVariant = {
   PENDING: 'pending',
   APPROVED: 'verified',
   REJECTED: 'sold',
   CONFIRMED: 'verified',
   DELIVERED: 'verified',
+  COMPLETED: 'verified',
   CANCELLED: 'sold',
 };
 const inputClass =
@@ -101,6 +110,119 @@ function ErrorCard({ children }) {
     <Card className="border-red-500/30 bg-red-500/5 p-6">
       <p className="text-sm text-red-300">{children}</p>
     </Card>
+  );
+}
+
+function FlaggedReviewsSection({
+  reviews,
+  loading,
+  error,
+  onStatusChange,
+  statusMutation,
+}) {
+  return (
+    <div>
+      <div className="mb-6">
+        <h2 className="font-display text-2xl text-ivory">Flagged reviews</h2>
+        <p className="mt-2 text-sm text-dust">
+          Review reports are private. Restore a review or hide it from the
+          marketplace after moderation.
+        </p>
+      </div>
+
+      {loading && (
+        <div className="space-y-4">
+          {[1, 2].map((item) => (
+            <Card key={item} className="space-y-3 p-6">
+              <Skeleton variant="title" className="w-1/3" />
+              <Skeleton className="w-full" />
+            </Card>
+          ))}
+        </div>
+      )}
+      {error && (
+        <ErrorCard>Failed to load flagged reviews: {error.message}</ErrorCard>
+      )}
+      {!loading && !error && reviews.length === 0 && (
+        <Card>
+          <EmptyState
+            title="No flagged reviews"
+            description="Reviews reported by marketplace users will appear here."
+          />
+        </Card>
+      )}
+      {!loading && !error && reviews.length > 0 && (
+        <div className="space-y-4">
+          {reviews.map((review) => (
+            <Card key={review.id} className="p-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <p className="font-mono text-xs uppercase tracking-wider text-beeswax">
+                    Review #{review.id} · Batch{' '}
+                    {review.batch?.batchId || 'unavailable'}
+                  </p>
+                  <h3 className="mt-2 font-display text-lg text-ivory">
+                    {review.cooperative?.name || 'Unknown cooperative'}
+                  </h3>
+                  <p className="mt-1 text-sm text-dust">
+                    {review.rating}/5 ·{' '}
+                    {review.buyer?.name || 'Buyer unavailable'} ·{' '}
+                    {formatDate(review.createdAt, true)}
+                  </p>
+                  {review.comment && (
+                    <p className="mt-3 whitespace-pre-line text-sm text-dust">
+                      {review.comment}
+                    </p>
+                  )}
+                </div>
+                <Badge variant="pending">Flagged</Badge>
+              </div>
+
+              <div className="mt-4 border-t border-dust/10 pt-4">
+                <h4 className="text-sm font-medium text-ivory">
+                  Open reports ({review.reports.length})
+                </h4>
+                <ul className="mt-2 space-y-2">
+                  {review.reports.map((report) => (
+                    <li
+                      key={report.id}
+                      className="rounded-md bg-obsidian/50 px-3 py-2 text-xs text-dust"
+                    >
+                      <span className="font-medium text-ivory">
+                        {report.reason.replaceAll('_', ' ')}
+                      </span>
+                      {' · '}
+                      {report.reporter?.name || 'User'}
+                      {report.note ? ` · ${report.note}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => onStatusChange(review.id, 'PUBLISHED')}
+                  disabled={statusMutation.isPending}
+                >
+                  Restore as published
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => onStatusChange(review.id, 'HIDDEN')}
+                  disabled={statusMutation.isPending}
+                >
+                  Hide review
+                </Button>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -847,6 +969,12 @@ export default function Admin() {
         .then((response) => response.data.data),
     enabled: section === 'orders',
   });
+  const flaggedReviewsQuery = useQuery({
+    queryKey: ['admin-flagged-reviews'],
+    queryFn: () =>
+      adminReviewsApi.flagged().then((response) => response.data.data),
+    enabled: section === 'reviews',
+  });
 
   const invalidateGovernance = () => {
     queryClient.invalidateQueries({ queryKey: ['admin-applications'] });
@@ -899,6 +1027,23 @@ export default function Admin() {
     onError: (error) => toast.error(error.message),
   });
 
+  const reviewStatusMutation = useMutation({
+    mutationFn: ({ id, status }) => adminReviewsApi.updateStatus(id, status),
+    onSuccess: (_response, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-flagged-reviews'] });
+      queryClient.invalidateQueries({
+        queryKey: ['listing-reviews'],
+      });
+      queryClient.invalidateQueries({ queryKey: ['listings'] });
+      toast.success(
+        variables.status === 'HIDDEN'
+          ? 'Review hidden'
+          : 'Review restored as published'
+      );
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
   const applications = applicationsQuery.data || [];
   const users = usersQuery.data || [];
   const cooperatives = cooperativesQuery.data || [];
@@ -926,6 +1071,11 @@ export default function Admin() {
     { id: 'members', label: 'Cooperative members' },
     { id: 'administrators', label: 'Administrators' },
     { id: 'orders', label: 'Order oversight' },
+    {
+      id: 'reviews',
+      label: 'Review moderation',
+      badge: flaggedReviewsQuery.data?.length || undefined,
+    },
   ];
 
   const navigateSection = (nextSection) => {
@@ -954,7 +1104,7 @@ export default function Admin() {
       <DashboardShell
         eyebrow="Administration"
         title="Platform governance"
-        description="Review cooperative applications, inspect platform identities, and oversee marketplace activity without crossing operational permissions."
+        description="Review cooperative applications, inspect platform identities, oversee marketplace activity, and moderate reported marketplace reviews."
         items={sidebarItems}
         activeSection={section}
         onSectionChange={navigateSection}
@@ -1010,6 +1160,17 @@ export default function Admin() {
             statusFilter={orderStatus}
             onCooperativeFilter={setCooperativeFilter}
             onStatusFilter={setOrderStatus}
+          />
+        )}
+        {section === 'reviews' && (
+          <FlaggedReviewsSection
+            reviews={flaggedReviewsQuery.data || []}
+            loading={flaggedReviewsQuery.isLoading}
+            error={flaggedReviewsQuery.error}
+            onStatusChange={(id, status) =>
+              reviewStatusMutation.mutate({ id, status })
+            }
+            statusMutation={reviewStatusMutation}
           />
         )}
       </DashboardShell>

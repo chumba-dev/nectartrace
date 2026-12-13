@@ -1,10 +1,15 @@
 const mockPrisma = {
   $transaction: jest.fn(),
+  listing: { findMany: jest.fn(), findUnique: jest.fn() },
 };
 
 jest.mock('../src/config/db', () => mockPrisma);
 
-const { createListing } = require('../src/controllers/listingController');
+const {
+  createListing,
+  getListing,
+  listListings,
+} = require('../src/controllers/listingController');
 
 function createResponse() {
   const res = {};
@@ -52,6 +57,25 @@ test.each([
   expect(res.json).toHaveBeenCalledWith({ success: false, message });
   expect(mockPrisma.$transaction).not.toHaveBeenCalled();
   expect(next).not.toHaveBeenCalled();
+});
+
+test('listing browse and detail responses include a computed average without a threshold', async () => {
+  const listing = {
+    id: 8,
+    ratingCount: 2,
+    ratingSum: 9,
+    cooperative: { ratingCount: 0, ratingSum: 0 },
+  };
+  mockPrisma.listing.findMany.mockResolvedValue([listing]);
+  mockPrisma.listing.findUnique.mockResolvedValue(listing);
+  const browseResponse = createResponse();
+  const detailResponse = createResponse();
+
+  await listListings({ query: {} }, browseResponse, jest.fn());
+  await getListing({ params: { id: '8' } }, detailResponse, jest.fn());
+
+  expect(browseResponse.json.mock.calls[0][0].data[0].ratingAverage).toBe(4.5);
+  expect(detailResponse.json.mock.calls[0][0].data.ratingAverage).toBe(4.5);
 });
 
 test('batch capacity excludes cancelled orders when creating a listing', async () => {

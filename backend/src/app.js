@@ -17,6 +17,7 @@ const paymentRoutes = require('./routes/payments');
 const cooperativeApplicationRoutes = require('./routes/cooperativeApplications');
 const cooperativeMemberRoutes = require('./routes/cooperativeMembers');
 const notificationRoutes = require('./routes/notifications');
+const reviewRoutes = require('./routes/reviews');
 
 const app = express();
 
@@ -98,6 +99,7 @@ app.use('/api/harvest-offers', harvestOfferRoutes);
 app.use('/api/cooperative-applications', cooperativeApplicationRoutes);
 app.use('/api/cooperative/members', cooperativeMemberRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/reviews', reviewRoutes);
 // ============================================
 // ERROR HANDLING
 // ============================================

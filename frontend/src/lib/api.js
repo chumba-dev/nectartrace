@@ -98,6 +98,12 @@ export const adminOrdersApi = {
   list: (params) => api.get('/admin/orders', { params }),
 };
 
+export const adminReviewsApi = {
+  flagged: () => api.get('/admin/reviews/flagged'),
+  updateStatus: (id, status) =>
+    api.put(`/admin/reviews/${id}/status`, { status }),
+};
+
 export const adminCooperativesApi = {
   create: (data) => api.post('/admin/cooperatives', data),
   verify: (id) => api.put(`/admin/cooperatives/${id}/verify`),
@@ -146,11 +152,25 @@ export const listingsApi = {
   update: (id, data) => api.put(`/listings/${id}`, data),
 };
 
+export const reviewsApi = {
+  listForListing: (listingId) => api.get(`/listings/${listingId}/reviews`),
+  mine: () => api.get('/reviews/mine'),
+  create: (data) => api.post('/reviews', data),
+  update: (id, data) => api.put(`/reviews/${id}`, data),
+  report: (id, data) => api.post(`/reviews/${id}/reports`, data),
+  reply: (id, body) => api.post(`/reviews/${id}/reply`, { body }),
+};
+
 export const ordersApi = {
   create: (data) => api.post('/orders', data),
   list: () => api.get('/orders'),
   get: (id) => api.get(`/orders/${id}`),
-  updateStatus: (id, status) => api.put(`/orders/${id}/status`, { status }),
+  updateStatus: (id, status, extra = {}) =>
+    api.put(`/orders/${id}/status`, { status, ...extra }),
+  cancel: (id, data = {}) => api.post(`/orders/${id}/cancel`, data),
+  confirmReceipt: (id) => api.post(`/orders/${id}/confirm-receipt`),
+  listIssues: (id) => api.get(`/orders/${id}/issues`),
+  createIssue: (id, data) => api.post(`/orders/${id}/issues`, data),
 };
 
 export const pricesApi = {

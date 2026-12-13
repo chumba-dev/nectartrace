@@ -6,6 +6,10 @@ const {
   startExpireOffersJob,
   stopExpireOffersJob,
 } = require('./jobs/expireOffers');
+const {
+  startOrderAutoCompleteJob,
+  stopOrderAutoCompleteJob,
+} = require('./jobs/orderAutoComplete');
 
 async function start() {
   try {
@@ -14,6 +18,7 @@ async function start() {
     logger.info('✅ Database connected');
 
     startExpireOffersJob();
+    startOrderAutoCompleteJob();
 
     // Start server
     const server = app.listen(env.port, () => {
@@ -29,6 +34,7 @@ async function start() {
       shuttingDown = true;
       logger.info(`${signal} received — shutting down gracefully...`);
       stopExpireOffersJob();
+      stopOrderAutoCompleteJob();
       server.close(async () => {
         await prisma.$disconnect();
         logger.info('✅ Server closed');
@@ -40,6 +46,7 @@ async function start() {
     process.on('SIGINT', () => shutdown('SIGINT'));
   } catch (err) {
     stopExpireOffersJob();
+    stopOrderAutoCompleteJob();
     await prisma.$disconnect().catch(() => {});
     logger.error('Failed to start server', { error: err.message });
     process.exit(1);

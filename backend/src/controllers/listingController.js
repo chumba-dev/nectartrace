@@ -10,6 +10,8 @@ const publicCooperativeSelect = {
   village: true,
   ward: true,
   county: true,
+  ratingCount: true,
+  ratingSum: true,
   walletAddress: true,
   registrationNumber: true,
   phone: true,
@@ -98,6 +100,15 @@ function canManageCooperative(req, cooperativeId) {
     && req.cooperativeMembership.cooperativeId === cooperativeId;
 }
 
+function addRatingAverage(record) {
+  const count = record.ratingCount || 0;
+  const sum = record.ratingSum || 0;
+  return {
+    ...record,
+    ratingAverage: count > 0 ? sum / count : null,
+  };
+}
+
 async function getAllocatedBatchQuantity(client, batchId, excludedListingId) {
   const listingWhere = { batchId };
   if (excludedListingId) listingWhere.id = { not: excludedListingId };
@@ -157,11 +168,23 @@ async function listListings(req, res, next) {
       where,
       include: {
         batch: { select: { batchId: true, village: true, moistureContent: true, harvestDate: true } },
-        cooperative: { select: { id: true, name: true, village: true } },
+        cooperative: {
+          select: {
+            id: true,
+            name: true,
+            village: true,
+            ratingCount: true,
+            ratingSum: true,
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
-    res.json({ success: true, data: listings, count: listings.length });
+    res.json({
+      success: true,
+      data: listings.map(addRatingAverage),
+      count: listings.length,
+    });
   } catch (err) { next(err); }
 }
 
@@ -177,7 +200,7 @@ async function getListing(req, res, next) {
       include: { batch: true, cooperative: { select: publicCooperativeSelect } },
     });
     if (!listing) return res.status(404).json({ success: false, message: 'Listing not found' });
-    res.json({ success: true, data: listing });
+    res.json({ success: true, data: addRatingAverage(listing) });
   } catch (err) { next(err); }
 }
 
@@ -248,7 +271,7 @@ async function createListing(req, res, next) {
       return res.status(result.error.status).json({ success: false, message: result.error.message });
     }
 
-    res.status(201).json({ success: true, data: result.listing });
+    res.status(201).json({ success: true, data: addRatingAverage(result.listing) });
   } catch (err) { next(err); }
 }
 
@@ -347,7 +370,7 @@ async function updateListing(req, res, next) {
       return res.status(result.error.status).json({ success: false, message: result.error.message });
     }
 
-    res.json({ success: true, data: result.listing });
+    res.json({ success: true, data: addRatingAverage(result.listing) });
   } catch (err) { next(err); }
 }
 

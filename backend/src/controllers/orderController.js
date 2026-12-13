@@ -1,11 +1,14 @@
 const prisma = require('../config/db');
 const notificationService = require('../services/notificationService');
+const smsService = require('../services/smsService');
+const logger = require('../utils/logger');
 
-const ORDER_STATUSES = ['PENDING', 'CONFIRMED', 'DELIVERED', 'CANCELLED'];
+const ORDER_STATUSES = ['PENDING', 'CONFIRMED', 'DELIVERED', 'COMPLETED', 'CANCELLED'];
 const ORDER_STATUS_TRANSITIONS = {
   PENDING: ['CONFIRMED', 'CANCELLED'],
   CONFIRMED: ['DELIVERED', 'CANCELLED'],
   DELIVERED: [],
+  COMPLETED: [],
   CANCELLED: [],
 };
 
@@ -19,6 +22,36 @@ function parsePositiveNumber(value) {
   if (!['number', 'string'].includes(typeof value) || String(value).trim() === '') return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function parseCancellationReason(value, required) {
+  const reason = typeof value === 'string' ? value.trim() : '';
+  if (required && !reason) {
+    return { error: 'A cancellation reason is required' };
+  }
+  if (reason.length > 500) {
+    return { error: 'Cancellation reason must be 500 characters or fewer' };
+  }
+  return { reason: reason || null };
+}
+
+function notifyBuyerOfDelivery(orderId, phoneNumber) {
+  if (!phoneNumber) {
+    logger.warn('Delivered order SMS skipped because the buyer has no phone number', {
+      orderId,
+    });
+    return;
+  }
+
+  const message = `NectarTrace: Order #${orderId} has been delivered. Confirm receipt in NectarTrace to complete your order.`;
+  Promise.resolve()
+    .then(() => smsService.sendNotification(phoneNumber, message))
+    .catch((error) => {
+      logger.warn('Delivered order SMS failed', {
+        orderId,
+        error: error.message,
+      });
+    });
 }
 
 function getOrderScope(req) {
@@ -167,6 +200,17 @@ async function updateOrderStatus(req, res, next) {
     if (!ORDER_STATUSES.includes(status)) {
       return res.status(400).json({ success: false, message: 'Invalid status' });
     }
+    let cancelReason = null;
+    if (status === 'CANCELLED') {
+      const parsedReason = parseCancellationReason(req.body.reason, true);
+      if (parsedReason.error) {
+        return res.status(400).json({
+          success: false,
+          message: parsedReason.error,
+        });
+      }
+      cancelReason = parsedReason.reason;
+    }
     if (
       req.user.role !== 'COOPERATIVE_STAFF'
       || !req.cooperativeMembership?.isActive
@@ -182,7 +226,10 @@ async function updateOrderStatus(req, res, next) {
 
       const order = await tx.order.findUnique({
         where: { id },
-        include: { listing: { select: { id: true, cooperativeId: true } } },
+        include: {
+          listing: { select: { id: true, cooperativeId: true } },
+          buyer: { select: { phone: true } },
+        },
       });
       if (!order) return { error: { status: 404, message: 'Order not found' } };
 
@@ -190,7 +237,7 @@ async function updateOrderStatus(req, res, next) {
         return { error: { status: 403, message: 'You cannot update this order' } };
       }
 
-      if (order.status === status) return { order };
+      if (order.status === status) return { order, changed: false };
       if (!ORDER_STATUS_TRANSITIONS[order.status].includes(status)) {
         return {
           error: {
@@ -211,16 +258,141 @@ async function updateOrderStatus(req, res, next) {
         });
       }
 
-      const updated = await tx.order.update({ where: { id }, data: { status } });
-      return { order: updated };
+      const data = { status };
+      if (status === 'CONFIRMED') data.confirmedAt = new Date();
+      if (status === 'DELIVERED') data.deliveredAt = new Date();
+      if (status === 'CANCELLED') data.cancelReason = cancelReason;
+
+      const updated = await tx.order.update({ where: { id }, data });
+      return {
+        order: updated,
+        changed: true,
+        buyerPhone: order.buyer?.phone,
+      };
     });
 
     if (result.error) {
       return res.status(result.error.status).json({ success: false, message: result.error.message });
     }
 
+    if (status === 'DELIVERED' && result.changed) {
+      notifyBuyerOfDelivery(id, result.buyerPhone);
+    }
     res.json({ success: true, data: result.order });
   } catch (err) { next(err); }
+}
+
+async function cancelOrder(req, res, next) {
+  try {
+    const id = parsePositiveInteger(req.params.id);
+    if (!id) {
+      return res.status(400).json({ success: false, message: 'Order id must be a positive integer' });
+    }
+    if (req.user.role !== 'BUYER') {
+      return res.status(403).json({ success: false, message: 'Only buyers can cancel orders' });
+    }
+
+    const parsedReason = parseCancellationReason(req.body?.reason, false);
+    if (parsedReason.error) {
+      return res.status(400).json({ success: false, message: parsedReason.error });
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${id} FOR UPDATE`;
+
+      const order = await tx.order.findFirst({
+        where: { id, buyerId: req.user.id },
+        include: { listing: { select: { id: true } } },
+      });
+      if (!order) {
+        return { error: { status: 404, message: 'Order not found' } };
+      }
+      if (order.status !== 'PENDING') {
+        return {
+          error: {
+            status: 409,
+            message: 'Only pending orders can be cancelled by the buyer',
+          },
+        };
+      }
+
+      await tx.$queryRaw`SELECT "id" FROM "Listing" WHERE "id" = ${order.listing.id} FOR UPDATE`;
+      await tx.listing.update({
+        where: { id: order.listing.id },
+        data: {
+          quantityKg: { increment: order.quantityKg },
+          isAvailable: true,
+        },
+      });
+      const cancelledOrder = await tx.order.update({
+        where: { id },
+        data: {
+          status: 'CANCELLED',
+          cancelReason: parsedReason.reason,
+        },
+      });
+      return { order: cancelledOrder };
+    });
+
+    if (result.error) {
+      return res.status(result.error.status).json({
+        success: false,
+        message: result.error.message,
+      });
+    }
+    return res.json({ success: true, data: result.order });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function confirmOrderReceipt(req, res, next) {
+  try {
+    const id = parsePositiveInteger(req.params.id);
+    if (!id) {
+      return res.status(400).json({ success: false, message: 'Order id must be a positive integer' });
+    }
+    if (req.user.role !== 'BUYER') {
+      return res.status(403).json({ success: false, message: 'Only buyers can confirm order receipt' });
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${id} FOR UPDATE`;
+
+      const order = await tx.order.findFirst({
+        where: { id, buyerId: req.user.id },
+      });
+      if (!order) {
+        return { error: { status: 404, message: 'Order not found' } };
+      }
+      if (order.status === 'COMPLETED') return { order };
+      if (order.status !== 'DELIVERED') {
+        return {
+          error: {
+            status: 409,
+            message: 'Receipt can only be confirmed after the order is delivered',
+          },
+        };
+      }
+
+      const updated = await tx.order.update({
+        where: { id },
+        data: { status: 'COMPLETED', completedAt: new Date() },
+      });
+      return { order: updated };
+    });
+
+    if (result.error) {
+      return res.status(result.error.status).json({
+        success: false,
+        message: result.error.message,
+      });
+    }
+
+    return res.json({ success: true, data: result.order });
+  } catch (err) {
+    return next(err);
+  }
 }
 
 async function listAdminOrders(req, res, next) {
@@ -265,7 +437,9 @@ async function listAdminOrders(req, res, next) {
 }
 
 module.exports = {
+  cancelOrder,
   createOrder,
+  confirmOrderReceipt,
   getOrder,
   listAdminOrders,
   listOrders,

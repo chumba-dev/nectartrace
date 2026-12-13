@@ -9,11 +9,36 @@ jest.mock('../src/controllers/batchController', () => ({
 }));
 
 jest.mock('../src/controllers/orderController', () => ({
+  cancelOrder: jest.fn((req, res) => res.json({ handler: 'cancelOrder' })),
   createOrder: jest.fn((req, res) => res.status(201).json({ handler: 'createOrder' })),
   listOrders: jest.fn((req, res) => res.json({ handler: 'listOrders' })),
   listAdminOrders: jest.fn((req, res) => res.json({ handler: 'listAdminOrders' })),
   getOrder: jest.fn((req, res) => res.json({ handler: 'getOrder' })),
   updateOrderStatus: jest.fn((req, res) => res.json({ handler: 'updateOrderStatus' })),
+  confirmOrderReceipt: jest.fn((req, res) => res.json({ handler: 'confirmOrderReceipt' })),
+}));
+
+jest.mock('../src/controllers/marketplaceReviewController', () => ({
+  createOrderIssue: jest.fn((req, res) => res.status(201).json({ handler: 'createOrderIssue' })),
+  createReview: jest.fn((req, res) => res.status(201).json({ handler: 'createReview' })),
+  listAdminOrderIssues: jest.fn((req, res) => res.json({ handler: 'listAdminOrderIssues' })),
+  listAdminReviewReports: jest.fn((req, res) => res.json({ handler: 'listAdminReviewReports' })),
+  listFlaggedReviews: jest.fn((req, res) => res.json({ handler: 'listFlaggedReviews' })),
+  listListingReviews: jest.fn((req, res) => res.json({ handler: 'listListingReviews' })),
+  listMyReviews: jest.fn((req, res) => res.json({ handler: 'listMyReviews' })),
+  listOrderIssues: jest.fn((req, res) => res.json({ handler: 'listOrderIssues' })),
+  replyToReview: jest.fn((req, res) => res.status(201).json({ handler: 'replyToReview' })),
+  reportReview: jest.fn((req, res) => res.status(201).json({ handler: 'reportReview' })),
+  updateOrderIssue: jest.fn((req, res) => res.json({ handler: 'updateOrderIssue' })),
+  updateReview: jest.fn((req, res) => res.json({ handler: 'updateReview' })),
+  updateReviewStatus: jest.fn((req, res) => res.json({ handler: 'updateReviewStatus' })),
+}));
+
+jest.mock('../src/controllers/listingController', () => ({
+  createListing: jest.fn((req, res) => res.status(201).json({ handler: 'createListing' })),
+  getListing: jest.fn((req, res) => res.json({ handler: 'getListing' })),
+  listListings: jest.fn((req, res) => res.json({ handler: 'listListings' })),
+  updateListing: jest.fn((req, res) => res.json({ handler: 'updateListing' })),
 }));
 
 jest.mock('../src/controllers/harvestOfferController', () => ({
@@ -83,12 +108,19 @@ const express = require('express');
 const request = require('supertest');
 const batchController = require('../src/controllers/batchController');
 const orderController = require('../src/controllers/orderController');
+const marketplaceReviewController = require('../src/controllers/marketplaceReviewController');
 const harvestOfferController = require('../src/controllers/harvestOfferController');
 const adminController = require('../src/controllers/adminController');
 const paymentController = require('../src/controllers/paymentController');
 const authMiddleware = require('../src/middleware/auth');
+const {
+  reportRateLimit,
+  reviewWriteRateLimit,
+} = require('../src/middleware/reviewRateLimit');
 const batchRouter = require('../src/routes/batches');
 const orderRouter = require('../src/routes/orders');
+const reviewRouter = require('../src/routes/reviews');
+const listingRouter = require('../src/routes/listings');
 const harvestOfferRouter = require('../src/routes/harvestOffers');
 const adminRouter = require('../src/routes/admin');
 const paymentRouter = require('../src/routes/payments');
@@ -97,6 +129,8 @@ const app = express();
 app.use(express.json());
 app.use('/batches', batchRouter);
 app.use('/orders', orderRouter);
+app.use('/reviews', reviewRouter);
+app.use('/listings', listingRouter);
 app.use('/offers', harvestOfferRouter);
 app.use('/harvest-offers', harvestOfferRouter);
 app.use('/admin', adminRouter);
@@ -104,6 +138,8 @@ app.use('/payments', paymentRouter);
 
 beforeEach(() => {
   jest.clearAllMocks();
+  reportRateLimit.resetKey('user:1');
+  reviewWriteRateLimit.resetKey('user:1');
 });
 
 test('GET /batches/my dispatches to getMyBatches before the parameter route', async () => {
@@ -195,6 +231,186 @@ describe('order route role gates', () => {
       expect(orderController.updateOrderStatus).not.toHaveBeenCalled();
     }
   );
+
+  test('BUYER can confirm receipt with the POST endpoint', async () => {
+    const response = await request(app)
+      .post('/orders/9/confirm-receipt')
+      .set('x-test-role', 'BUYER')
+      .send({});
+
+    expect(response.status).toBe(200);
+    expect(response.body.handler).toBe('confirmOrderReceipt');
+    expect(orderController.confirmOrderReceipt).toHaveBeenCalledTimes(1);
+  });
+
+  test('PUT receipt confirmation remains available for compatibility', async () => {
+    const response = await request(app)
+      .put('/orders/9/confirm-receipt')
+      .set('x-test-role', 'BUYER')
+      .send({});
+
+    expect(response.status).toBe(200);
+    expect(orderController.confirmOrderReceipt).toHaveBeenCalledTimes(1);
+  });
+
+  test('only BUYER can request pending-order cancellation', async () => {
+    const response = await request(app)
+      .post('/orders/9/cancel')
+      .set('x-test-role', 'BUYER')
+      .send({});
+
+    expect(response.status).toBe(200);
+    expect(response.body.handler).toBe('cancelOrder');
+    expect(orderController.cancelOrder).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(['COOPERATIVE_STAFF', 'ADMIN', 'FARMER'])(
+    '%s cannot use buyer order cancellation',
+    async (role) => {
+      const response = await request(app)
+        .post('/orders/9/cancel')
+        .set('x-test-role', role)
+        .send({});
+
+      expect(response.status).toBe(403);
+      expect(orderController.cancelOrder).not.toHaveBeenCalled();
+    }
+  );
+
+  test.each(['COOPERATIVE_STAFF', 'ADMIN', 'FARMER'])(
+    '%s cannot confirm receipt',
+    async (role) => {
+      const response = await request(app)
+        .put('/orders/9/confirm-receipt')
+        .set('x-test-role', role)
+        .send({});
+
+      expect(response.status).toBe(403);
+      expect(orderController.confirmOrderReceipt).not.toHaveBeenCalled();
+    }
+  );
+
+  test('buyers can report order issues and cooperative staff can read them', async () => {
+    const createResponse = await request(app)
+      .post('/orders/9/issues')
+      .set('x-test-role', 'BUYER')
+      .send({});
+    const listResponse = await request(app)
+      .get('/orders/9/issues')
+      .set('x-test-role', 'COOPERATIVE_STAFF');
+
+    expect(createResponse.status).toBe(201);
+    expect(createResponse.body.handler).toBe('createOrderIssue');
+    expect(listResponse.status).toBe(200);
+    expect(listResponse.body.handler).toBe('listOrderIssues');
+  });
+
+  test('buyers can create a review from the order resource', async () => {
+    const response = await request(app)
+      .post('/orders/9/review')
+      .set('x-test-role', 'BUYER')
+      .send({ rating: 5 });
+
+    expect(response.status).toBe(201);
+    expect(response.body.handler).toBe('createReview');
+    expect(marketplaceReviewController.createReview).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('marketplace review route role gates', () => {
+  test('listing review reads are public', async () => {
+    const response = await request(app).get('/listings/3/reviews');
+
+    expect(response.status).toBe(200);
+    expect(response.body.handler).toBe('listListingReviews');
+  });
+
+  test('buyers can create and inspect their reviews', async () => {
+    const create = await request(app)
+      .post('/reviews')
+      .set('x-test-role', 'BUYER')
+      .send({});
+    const mine = await request(app)
+      .get('/reviews/mine')
+      .set('x-test-role', 'BUYER');
+
+    expect(create.status).toBe(201);
+    expect(create.body.handler).toBe('createReview');
+    expect(mine.status).toBe(200);
+    expect(mine.body.handler).toBe('listMyReviews');
+  });
+
+  test('review routes expose PATCH updates and the singular report path', async () => {
+    const update = await request(app)
+      .patch('/reviews/4')
+      .set('x-test-role', 'BUYER')
+      .send({ rating: 4 });
+    const report = await request(app)
+      .post('/reviews/4/report')
+      .set('x-test-role', 'BUYER')
+      .send({ reason: 'SPAM' });
+
+    expect(update.status).toBe(200);
+    expect(update.body.handler).toBe('updateReview');
+    expect(report.status).toBe(201);
+    expect(report.body.handler).toBe('reportReview');
+  });
+
+  test('review writes and reports have independent per-user rate limits', async () => {
+    const reviewResponses = [];
+    for (let index = 0; index < 11; index += 1) {
+      reviewResponses.push(
+        await request(app)
+          .post('/reviews')
+          .set('x-test-role', 'BUYER')
+          .send({ rating: 5 })
+      );
+    }
+    expect(reviewResponses.slice(0, 10).every((response) => response.status === 201)).toBe(true);
+    expect(reviewResponses[10].status).toBe(429);
+
+    const reportResponses = [];
+    for (let index = 0; index < 6; index += 1) {
+      reportResponses.push(
+        await request(app)
+          .post('/reviews/4/report')
+          .set('x-test-role', 'BUYER')
+          .send({ reason: 'SPAM' })
+      );
+    }
+    expect(reportResponses.slice(0, 5).every((response) => response.status === 201)).toBe(true);
+    expect(reportResponses[5].status).toBe(429);
+  });
+
+  test('cooperative staff can reply, but buyers cannot reply', async () => {
+    const staffReply = await request(app)
+      .post('/reviews/4/reply')
+      .set('x-test-role', 'COOPERATIVE_STAFF')
+      .send({ body: 'Thank you for your feedback.' });
+    const buyerReply = await request(app)
+      .post('/reviews/4/reply')
+      .set('x-test-role', 'BUYER')
+      .send({ body: 'A reply.' });
+
+    expect(staffReply.status).toBe(201);
+    expect(staffReply.body.handler).toBe('replyToReview');
+    expect(buyerReply.status).toBe(403);
+  });
+
+  test('only administrators can moderate reviews', async () => {
+    const admin = await request(app)
+      .put('/admin/reviews/4/status')
+      .set('x-test-role', 'ADMIN')
+      .send({ status: 'HIDDEN' });
+    const buyer = await request(app)
+      .put('/admin/reviews/4/status')
+      .set('x-test-role', 'BUYER')
+      .send({ status: 'HIDDEN' });
+
+    expect(admin.status).toBe(200);
+    expect(admin.body.handler).toBe('updateReviewStatus');
+    expect(buyer.status).toBe(403);
+  });
 });
 
 describe('harvest-offer route role gates', () => {
@@ -355,4 +571,20 @@ test('GET /admin/orders is a dedicated read-only admin order list', async () => 
   expect(response.status).toBe(200);
   expect(response.body.handler).toBe('listAdminOrders');
   expect(orderController.listAdminOrders).toHaveBeenCalledTimes(1);
+});
+
+test('admin report and issue queues are available to administrators only', async () => {
+  const reports = await request(app)
+    .get('/admin/reviews/reports')
+    .set('x-test-role', 'ADMIN');
+  const issues = await request(app)
+    .get('/admin/order-issues')
+    .set('x-test-role', 'ADMIN');
+  const buyerReports = await request(app)
+    .get('/admin/reviews/reports')
+    .set('x-test-role', 'BUYER');
+
+  expect(reports.body.handler).toBe('listAdminReviewReports');
+  expect(issues.body.handler).toBe('listAdminOrderIssues');
+  expect(buyerReports.status).toBe(403);
 });

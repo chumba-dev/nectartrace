@@ -1,10 +1,22 @@
 const express = require('express');
 const {
+  cancelOrder,
   createOrder,
   listOrders,
   getOrder,
   updateOrderStatus,
+  confirmOrderReceipt,
 } = require('../controllers/orderController');
+const {
+  createReview,
+  createOrderIssue,
+  listOrderIssues,
+  updateOrderIssue,
+} = require('../controllers/marketplaceReviewController');
+const {
+  reportRateLimit,
+  reviewWriteRateLimit,
+} = require('../middleware/reviewRateLimit');
 const {
   attachActiveMembershipForCooperativeStaff,
   authenticate,
@@ -27,10 +39,27 @@ router.get(
   attachActiveMembershipForCooperativeStaff,
   getOrder
 );
+router.get(
+  '/:id/issues',
+  authorize('BUYER', 'COOPERATIVE_STAFF', 'ADMIN'),
+  attachActiveMembershipForCooperativeStaff,
+  listOrderIssues
+);
+router.post('/:id/issues', authorize('BUYER'), reportRateLimit, createOrderIssue);
+router.post('/:id/review', authorize('BUYER'), reviewWriteRateLimit, createReview);
+router.put(
+  '/issues/:issueId',
+  authorize('COOPERATIVE_STAFF', 'ADMIN'),
+  attachActiveMembershipForCooperativeStaff,
+  updateOrderIssue
+);
 router.put(
   '/:id/status',
   authorize('COOPERATIVE_STAFF'),
   requireActiveCooperativeMembership,
   updateOrderStatus
 );
+router.post('/:id/cancel', authorize('BUYER'), cancelOrder);
+router.post('/:id/confirm-receipt', authorize('BUYER'), confirmOrderReceipt);
+router.put('/:id/confirm-receipt', authorize('BUYER'), confirmOrderReceipt);
 module.exports = router;

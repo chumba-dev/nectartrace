@@ -10,8 +10,10 @@ const {
   authorize,
   requireActiveCooperativeMembership,
 } = require('../middleware/auth');
+const { listListingReviews } = require('../controllers/marketplaceReviewController');
 
 const router = express.Router();
+router.get('/:id/reviews', listListingReviews);
 router.get('/', listListings);
 router.get('/:id', getListing);
 router.post(

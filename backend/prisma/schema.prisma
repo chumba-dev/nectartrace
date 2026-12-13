@@ -29,7 +29,37 @@ enum OrderStatus {
   PENDING
   CONFIRMED
   DELIVERED
+  COMPLETED
   CANCELLED
+}
+
+enum ReviewStatus {
+  PUBLISHED
+  FLAGGED
+  HIDDEN
+}
+
+enum ReportReason {
+  FAKE
+  SPAM
+  ABUSIVE
+  OFF_TOPIC
+  OTHER
+}
+
+enum IssueType {
+  NOT_AS_DESCRIBED
+  NOT_DELIVERED
+  DAMAGED
+  BATCH_MISMATCH
+  OTHER
+}
+
+enum IssueStatus {
+  OPEN
+  INVESTIGATING
+  RESOLVED
+  DISMISSED
 }
 
 enum OfferStatus {
@@ -110,6 +140,8 @@ model Cooperative {
   isVerified         Boolean   @default(false)
   verifiedAt         DateTime?
   commissionPercent  Float     @default(0)
+  ratingCount        Int       @default(0)
+  ratingSum          Int       @default(0)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -121,6 +153,8 @@ model Cooperative {
   farmerSettlements FarmerSettlement[]
   memberships       CooperativeMembership[]
   applications      CooperativeApplication[]
+  reviews           Review[]
+  replies           ReviewReply[]
 }
 
 model User {
@@ -146,6 +180,9 @@ model User {
 
   cooperative            Cooperative?             @relation(fields: [cooperativeId], references: [id])
   orders                 Order[]                  @relation("BuyerOrders")
+  reviews                Review[]
+  reports                ReviewReport[]
+  issues                 OrderIssue[]
   harvestLogs            HarvestLog[]
   offers                 Offer[]                  @relation("FarmerOffers")
   payments               Payment[]                @relation("FarmerPayments")
@@ -260,6 +297,7 @@ model HoneyBatch {
   cooperative Cooperative @relation(fields: [cooperativeId], references: [id])
   listings    Listing[]
   offers      Offer[]
+  reviews     Review[]
 
   @@index([cooperativeId])
   @@index([status])
@@ -402,12 +440,15 @@ model Listing {
   description   String?
   imageUrl      String?
   isAvailable   Boolean  @default(true)
+  ratingCount   Int      @default(0)
+  ratingSum     Int      @default(0)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
   batch       HoneyBatch  @relation(fields: [batchId], references: [id])
   cooperative Cooperative @relation(fields: [cooperativeId], references: [id])
   orders      Order[]
+  reviews     Review[]
 
   @@index([batchId])
   @@index([cooperativeId])
@@ -415,22 +456,101 @@ model Listing {
 }
 
 model Order {
-  id         Int         @id @default(autoincrement())
-  listingId  Int
-  buyerId    Int
-  quantityKg Float
-  totalPrice Float
-  status     OrderStatus @default(PENDING)
-  notes      String?
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+  id          Int         @id @default(autoincrement())
+  listingId   Int
+  buyerId     Int
+  quantityKg  Float
+  totalPrice  Float
+  status      OrderStatus @default(PENDING)
+  confirmedAt DateTime?
+  deliveredAt DateTime?
+  completedAt DateTime?
+  cancelReason String?
+  notes       String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
 
-  listing Listing @relation(fields: [listingId], references: [id])
-  buyer   User    @relation("BuyerOrders", fields: [buyerId], references: [id])
+  listing Listing      @relation(fields: [listingId], references: [id])
+  buyer   User         @relation("BuyerOrders", fields: [buyerId], references: [id])
+  review  Review?
+  issues  OrderIssue[]
 
   @@index([buyerId])
   @@index([listingId])
   @@index([status])
+}
+
+model Review {
+  id             Int          @id @default(autoincrement())
+  orderId        Int          @unique
+  listingId      Int
+  batchId        Int
+  cooperativeId  Int
+  buyerId        Int
+  rating         Int
+  qualityRating  Int?
+  accuracyRating Int?
+  deliveryRating Int?
+  comment        String?
+  photoUrl       String?
+  status         ReviewStatus @default(PUBLISHED)
+  editedAt       DateTime?
+  createdAt      DateTime     @default(now())
+
+  order       Order          @relation(fields: [orderId], references: [id])
+  listing     Listing        @relation(fields: [listingId], references: [id])
+  batch       HoneyBatch     @relation(fields: [batchId], references: [id])
+  cooperative Cooperative    @relation(fields: [cooperativeId], references: [id])
+  buyer       User           @relation(fields: [buyerId], references: [id])
+  reply       ReviewReply?
+  reports     ReviewReport[]
+
+  @@index([listingId, status, createdAt])
+  @@index([cooperativeId, status])
+}
+
+model ReviewReply {
+  id            Int      @id @default(autoincrement())
+  reviewId      Int      @unique
+  cooperativeId Int
+  body          String
+  createdAt     DateTime @default(now())
+
+  review      Review      @relation(fields: [reviewId], references: [id])
+  cooperative Cooperative @relation(fields: [cooperativeId], references: [id])
+}
+
+model ReviewReport {
+  id         Int          @id @default(autoincrement())
+  reviewId   Int
+  reporterId Int
+  reason     ReportReason
+  note       String?
+  resolved   Boolean      @default(false)
+  createdAt  DateTime     @default(now())
+
+  review   Review @relation(fields: [reviewId], references: [id])
+  reporter User   @relation(fields: [reporterId], references: [id])
+
+  @@unique([reviewId, reporterId])
+  @@index([resolved])
+}
+
+model OrderIssue {
+  id          Int         @id @default(autoincrement())
+  orderId     Int
+  reporterId  Int
+  type        IssueType
+  description String
+  status      IssueStatus @default(OPEN)
+  resolution  String?
+  createdAt   DateTime    @default(now())
+  resolvedAt  DateTime?
+
+  order    Order @relation(fields: [orderId], references: [id])
+  reporter User  @relation(fields: [reporterId], references: [id])
+
+  @@index([status, type])
 }
 
 model PriceHistory {
