@@ -270,7 +270,8 @@
   height: 170px;
   align-items: center;
   justify-content: center;
-  background: transparent !important;
+  border-radius: 8px;
+  background: #fff !important;
   object-fit: contain;
 }
 
@@ -427,7 +428,8 @@
   height: 300px;
   align-items: center;
   justify-content: center;
-  background: transparent !important;
+  border-radius: 10px;
+  background: #fff !important;
   object-fit: contain;
 }
 
